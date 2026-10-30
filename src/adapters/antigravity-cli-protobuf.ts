@@ -105,8 +105,19 @@ function providerName(code: number | null): string | null {
   return code === 24 ? "google" : null;
 }
 
-function modelName(_code: number | null): string | null {
-  return null;
+const VERIFIED_MODEL_NAMES: ReadonlyMap<number, string> = new Map([
+  [1016, "Gemini 3.1 Pro (High)"],
+  [1071, "Gemini 3.6 Flash (High)"],
+  [1084, "Gemini 3.5 Flash (High)"],
+  [1132, "Gemini 3.5 Flash (High)"],
+  [1264, "Gemini 3.6 Flash (High)"],
+  [1298, "Gemini 3.7 Flash (High)"],
+  [1318, "Gemini 3.8 Flash (High)"],
+  [1417, "Gemini 4 Argon (High)"]
+]);
+
+function modelName(code: number | null): string | null {
+  return code == null ? null : (VERIFIED_MODEL_NAMES.get(code) ?? null);
 }
 
 export function antigravityCliToolEvent(
@@ -127,6 +138,18 @@ function requiredBytes(
     throw new Error(`Antigravity CLI ${field} is missing`);
   }
   return value;
+}
+
+function decodedUserPrompt(payload: Uint8Array): string {
+  const fields = decodeProtobufMessage(payload);
+  const prompt = utf8Value(fields, USER_RESPONSE_FIELD);
+  if (prompt != null) {
+    return prompt;
+  }
+  if (fields.length > 0) {
+    return "";
+  }
+  throw new Error("Antigravity CLI user response is missing");
 }
 
 function decodedResponse(payload: Uint8Array): string | null {
@@ -172,16 +195,11 @@ export function decodeAntigravityCliStep(
   let prompt: string | null = null;
   let response: string | null = null;
   if (encodedStepType === USER_INPUT_STEP) {
-    const payload = requiredBytes(
+    prompt = decodedUserPrompt(requiredBytes(
       stepFields,
       USER_INPUT_PAYLOAD_FIELD,
       "user-input payload"
-    );
-    const fields = decodeProtobufMessage(payload);
-    prompt = utf8Value(fields, USER_RESPONSE_FIELD);
-    if (prompt == null) {
-      throw new Error("Antigravity CLI user response is missing");
-    }
+    ));
   } else if (encodedStepType === PLANNER_RESPONSE_STEP) {
     response = decodedResponse(requiredBytes(
       stepFields,
@@ -190,7 +208,12 @@ export function decodeAntigravityCliStep(
     ));
   }
 
-  const usageModelCode = usages.find((usage) => usage.modelCode != null)?.modelCode ?? null;
+  const resolvedModel =
+    modelName(generatorModelCode)
+    ?? usages
+      .map((usage) => modelName(usage.modelCode))
+      .find((value): value is string => value != null)
+    ?? null;
   const provider = usages
     .map((usage) => providerName(usage.providerCode))
     .find((value): value is string => value != null) ?? null;
@@ -205,7 +228,7 @@ export function decodeAntigravityCliStep(
     response,
     usages,
     toolEvent: antigravityCliToolEvent(encodedStepType),
-    model: modelName(generatorModelCode ?? usageModelCode),
+    model: resolvedModel,
     provider
   };
 }

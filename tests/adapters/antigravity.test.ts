@@ -1,7 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseAntigravityTranscript } from "../../src/adapters/antigravity.js";
+import {
+  extractAntigravityTranscriptModels,
+  parseAntigravityTranscript
+} from "../../src/adapters/antigravity.js";
 
 describe("parseAntigravityTranscript", () => {
   it("groups model events after a user input and retains only visible replies", async () => {
@@ -110,5 +113,45 @@ describe("parseAntigravityTranscript", () => {
     const secondTyped = result.turns[1].metrics.find((metric) => metric.kind === "typed_input")!;
     const secondRequest = result.turns[1].metrics.find((metric) => metric.kind === "request_input")!;
     expect(secondRequest.value).toBeGreaterThan(secondTyped.value!);
+  });
+
+  it("extracts Gemini 4 Argon model switches without backticks and maps active models per step index", () => {
+    const content = [
+      JSON.stringify({
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        step_index: 0,
+        created_at: "2026-10-30T02:28:57.000Z",
+        content: [
+          "<USER_REQUEST> Test Argon di IDE </USER_REQUEST>",
+          "<USER_SETTINGS_CHANGE> The user changed setting Model Selection from Gemini 3.8 Flash (High) to Gemini 4 Argon (High). No need to comment on this change if the user doesn't ask about it. </USER_SETTINGS_CHANGE>"
+        ].join("\n")
+      }),
+      JSON.stringify({
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        step_index: 1,
+        content: "Siap menggunakan Gemini 4 Argon."
+      })
+    ].join("\n");
+
+    const stepModels = extractAntigravityTranscriptModels(content);
+    expect(stepModels.get(0)).toBe("Gemini 4 Argon (High)");
+    expect(stepModels.get(1)).toBe("Gemini 4 Argon (High)");
+
+    const parsed = parseAntigravityTranscript(content, "ag-argon", "transcript_full.jsonl", {
+      title: "Argon IDE Test",
+      project: "/Users/dev/token-usage"
+    });
+    expect(parsed.session).toMatchObject({
+      title: "Argon IDE Test",
+      project: "/Users/dev/token-usage"
+    });
+    expect(parsed.turns[0]).toMatchObject({
+      model: "Gemini 4 Argon (High)",
+      project: "/Users/dev/token-usage",
+      prompt: "Test Argon di IDE"
+    });
   });
 });

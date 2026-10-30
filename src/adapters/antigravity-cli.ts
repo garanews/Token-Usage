@@ -23,12 +23,14 @@ export interface AntigravityCliStepRow {
 }
 
 export interface AntigravityCliConversationInput {
+  source?: "antigravity-cli" | "antigravity";
   conversationId: string;
   sourcePath: string;
   title: string | null;
   project: string | null;
   executionScope: "main" | "subagent";
   rows: AntigravityCliStepRow[];
+  transcriptModels?: ReadonlyMap<number, string>;
 }
 
 export interface ParsedAntigravityCliSession extends ParsedSession {
@@ -48,7 +50,8 @@ interface PendingTurn {
   prompt: string;
   responses: string[];
   usages: AntigravityCliUsage[];
-  model: string | null;
+  protobufModel: string | null;
+  transcriptModel: string | null;
   provider: string | null;
   toolEventCount: number;
   observationComplete: boolean;
@@ -199,12 +202,12 @@ function totalMetric(metrics: TokenMetric[]): { metric: TokenMetric; issue: stri
   return { metric: calculateTotalMetric(metrics), issue: null };
 }
 
-function turnMetrics(pending: PendingTurn): MetricResult {
+function turnMetrics(pending: PendingTurn, model: string | null): MetricResult {
   const response = pending.responses.join("\n\n");
-  const metrics: TokenMetric[] = [estimateTypedInput(pending.prompt, pending.model)];
+  const metrics: TokenMetric[] = [estimateTypedInput(pending.prompt, model)];
   const result = pending.usages.length > 0
     ? exactMetrics(pending.usages, pending.observationComplete)
-    : { metrics: estimatedMetrics(pending.prompt, response, pending.model), issues: [] };
+    : { metrics: estimatedMetrics(pending.prompt, response, model), issues: [] };
   metrics.push(...result.metrics);
   const total = totalMetric(metrics);
   metrics.push(total.metric);
@@ -217,6 +220,9 @@ function turnMetrics(pending: PendingTurn): MetricResult {
 export function parseAntigravityCliConversation(
   input: AntigravityCliConversationInput
 ): ParsedAntigravityCliSession {
+  const source = input.source ?? "antigravity-cli";
+  const defaultTitle =
+    source === "antigravity" ? "Antigravity session" : "Antigravity CLI session";
   const turns: NormalizedTurn[] = [];
   const issues: AntigravityCliParseIssue[] = [];
   let pending: PendingTurn | null = null;
@@ -238,20 +244,21 @@ export function parseAntigravityCliConversation(
     if (pending.usages.length === 0) {
       usedEstimatedFallback = true;
     }
-    const metricResult = turnMetrics(pending);
+    const resolvedModel = pending.protobufModel ?? pending.transcriptModel;
+    const metricResult = turnMetrics(pending, resolvedModel);
     const stepIndex = pending.stepIndex;
     issues.push(...metricResult.issues.map((message) => ({
       idx: stepIndex,
       message
     })));
     const turn: NormalizedTurn = {
-      id: `antigravity-cli:${input.conversationId}:${pending.turnId}`,
-      source: "antigravity-cli",
+      id: `${source}:${input.conversationId}:${pending.turnId}`,
+      source,
       sourceSessionId: input.conversationId,
       sourceTurnId: pending.turnId,
       executionScope: input.executionScope,
       timestamp: pending.timestamp,
-      model: pending.model,
+      model: resolvedModel,
       provider: pending.provider,
       project: input.project,
       prompt: pending.prompt,
@@ -305,7 +312,8 @@ export function parseAntigravityCliConversation(
         prompt: step.prompt?.trim() ?? "",
         responses: [],
         usages: [...step.usages],
-        model: step.model,
+        protobufModel: step.model,
+        transcriptModel: input.transcriptModels?.get(step.idx) ?? null,
         provider: step.provider,
         toolEventCount: 0,
         observationComplete: true
@@ -318,7 +326,8 @@ export function parseAntigravityCliConversation(
     }
     pending.timestamp ??= step.timestamp;
     pending.usages.push(...step.usages);
-    pending.model ??= step.model;
+    pending.protobufModel ??= step.model;
+    pending.transcriptModel ??= input.transcriptModels?.get(step.idx) ?? null;
     pending.provider ??= step.provider;
     if (step.toolEvent) {
       pending.toolEventCount += 1;
@@ -332,14 +341,15 @@ export function parseAntigravityCliConversation(
   const firstPrompt = turns[0]?.prompt ?? "";
   return {
     session: {
-      source: "antigravity-cli",
+      source,
       sourceSessionId: input.conversationId,
-      title: input.title?.trim() || textPreview(firstPrompt, "Antigravity CLI session"),
+      title: input.title?.trim() || textPreview(firstPrompt, defaultTitle),
       project: input.project,
       startedAt: turns[0]?.timestamp ?? null,
       updatedAt: turns.at(-1)?.timestamp ?? null,
       sourcePath: input.sourcePath,
       fingerprint: fingerprint({
+        source,
         conversationId: input.conversationId,
         title: input.title,
         project: input.project,

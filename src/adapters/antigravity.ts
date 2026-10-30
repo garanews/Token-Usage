@@ -57,6 +57,12 @@ function serializeToolCalls(value: unknown): string {
   }
 }
 
+export interface AntigravitySessionMetadata {
+  title?: string | null;
+  project?: string | null;
+  executionScope?: "main" | "subagent";
+}
+
 function extractTaggedContent(content: string, tag: string): string | null {
   const escapedTag = tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const match = content.match(
@@ -65,15 +71,61 @@ function extractTaggedContent(content: string, tag: string): string | null {
   return match?.[1]?.trim() || null;
 }
 
-function extractModelSelection(content: string): string | null {
-  const settings = extractTaggedContent(content, "USER_SETTINGS_CHANGE");
-  if (!settings || !/Model Selection/i.test(settings)) {
-    return null;
-  }
-  const match = settings.match(
-    /\bModel Selection\b[\s\S]*?\bfrom\b[\s\S]*?\bto\s+(.+?)(?:\.\s+(?:No need|If reporting)|$)/i
+function extractAllTaggedContents(content: string, tag: string): string[] {
+  const escapedTag = tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const matches = content.matchAll(
+    new RegExp(`<${escapedTag}>\\s*([\\s\\S]*?)\\s*</${escapedTag}>`, "gi")
   );
-  return match?.[1]?.trim().replace(/\.$/, "") || null;
+  return [...matches]
+    .map((match) => match[1]?.trim() ?? "")
+    .filter((value) => value.length > 0);
+}
+
+function extractModelSelection(content: string): string | null {
+  let selected: string | null = null;
+  for (const settings of extractAllTaggedContents(content, "USER_SETTINGS_CHANGE")) {
+    if (!/Model Selection/i.test(settings)) {
+      continue;
+    }
+    const match = settings.match(
+      /\bModel Selection\b[\s\S]*?\bfrom\b[\s\S]*?\bto\s+(.+?)(?:\.\s+(?:No need|If reporting)|$)/i
+    );
+    const candidate = match?.[1]?.trim().replace(/^`+|`+$/g, "").replace(/\.$/, "").trim();
+    if (candidate) {
+      selected = candidate;
+    }
+  }
+  return selected;
+}
+
+export function extractAntigravityTranscriptModels(content: string): Map<number, string> {
+  const rows = parseJsonLines(content).map(asObject);
+  const modelsByStep = new Map<number, string>();
+  let activeModel: string | null = null;
+
+  for (const row of rows) {
+    const rowModel =
+      typeof row.model === "string" && row.model.trim() ? row.model.trim() : null;
+    if (row.type === "USER_INPUT" && typeof row.content === "string") {
+      const selectedModel = extractModelSelection(row.content);
+      activeModel = rowModel ?? selectedModel ?? activeModel;
+    } else if (rowModel) {
+      activeModel = rowModel;
+    }
+
+    const rawIndex = row.step_index;
+    const stepIndex =
+      typeof rawIndex === "number" && Number.isInteger(rawIndex)
+        ? rawIndex
+        : typeof rawIndex === "string" && /^\d+$/u.test(rawIndex)
+          ? Number(rawIndex)
+          : null;
+    if (stepIndex != null && activeModel) {
+      modelsByStep.set(stepIndex, activeModel);
+    }
+  }
+
+  return modelsByStep;
 }
 
 function cleanUserPrompt(content: string): string {
@@ -91,10 +143,13 @@ function cleanUserPrompt(content: string): string {
 export function parseAntigravityTranscript(
   content: string,
   sessionId: string,
-  sourcePath: string
+  sourcePath: string,
+  metadata?: AntigravitySessionMetadata
 ): ParsedSession {
   const rows = parseJsonLines(content).map(asObject);
   const turns: NormalizedTurn[] = [];
+  const project = metadata?.project ?? null;
+  const executionScope = metadata?.executionScope ?? "main";
   let pending: PendingTurn | null = null;
   let activeModel: string | null = null;
   const visibleContextParts: string[] = [];
@@ -141,11 +196,11 @@ export function parseAntigravityTranscript(
       source: "antigravity",
       sourceSessionId: sessionId,
       sourceTurnId: pending.stepIndex,
-      executionScope: "main",
+      executionScope,
       timestamp: pending.timestamp,
       model: pending.model,
       provider: null,
-      project: null,
+      project,
       prompt: pending.prompt,
       response,
       toolEventCount: pending.toolEventCount,
@@ -232,12 +287,17 @@ export function parseAntigravityTranscript(
     session: {
       source: "antigravity",
       sourceSessionId: sessionId,
-      title: textPreview(turns[0]?.prompt ?? "", "Antigravity session"),
-      project: null,
+      title: metadata?.title?.trim() || textPreview(turns[0]?.prompt ?? "", "Antigravity session"),
+      project,
       startedAt: turns[0]?.timestamp ?? null,
       updatedAt: turns.at(-1)?.timestamp ?? null,
       sourcePath,
-      fingerprint: fingerprint({ sessionId, turns: turns.map((turn) => turn.fingerprint) })
+      fingerprint: fingerprint({
+        sessionId,
+        title: metadata?.title ?? null,
+        project,
+        turns: turns.map((turn) => turn.fingerprint)
+      })
     },
     turns
   };

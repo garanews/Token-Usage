@@ -542,4 +542,45 @@ describe("App", () => {
       "December 28, 2026–January 3, 2027\nTotal: 850\nCodex: 600\nClaude Code: Unavailable\nOpenCode: 200\nAntigravity IDE: 50\nAntigravity CLI: Unavailable"
     );
   });
+
+  it("disambiguates folders with identical basenames in the Project filter dropdown", () => {
+    const collidingSnapshot: DashboardSnapshot = {
+      ...snapshot,
+      turns: [
+        {
+          ...fixtureTurn("tradfi-docs", "codex", "Main TradFi prompt", 300),
+          project: "/Users/dev/Documents/TradFi"
+        },
+        {
+          ...fixtureTurn("tradfi-exp", "codex", "Experiment TradFi prompt", 200),
+          project: "/Users/dev/Experiment/TradFi"
+        },
+        {
+          ...fixtureTurn("unique-proj", "codex", "Unique project prompt", 100),
+          project: "/Users/dev/Documents/Benchmark"
+        }
+      ]
+    };
+
+    renderApp("daily", collidingSnapshot);
+
+    const projectSelect = screen.getByLabelText("Project");
+    const optionLabels = within(projectSelect)
+      .getAllByRole("option")
+      .map((option) => option.textContent);
+
+    expect(optionLabels).toEqual([
+      "All projects",
+      "Benchmark",
+      "Documents/TradFi",
+      "Experiment/TradFi"
+    ]);
+
+    fireEvent.change(projectSelect, {
+      target: { value: "/Users/dev/Experiment/TradFi" }
+    });
+    const turnTable = screen.getByRole("table", { name: "Token usage by turn" });
+    expect(within(turnTable).getByText("Experiment TradFi prompt")).toBeInTheDocument();
+    expect(within(turnTable).queryByText("Main TradFi prompt")).not.toBeInTheDocument();
+  });
 });

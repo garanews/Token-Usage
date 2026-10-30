@@ -26,17 +26,17 @@ It imports persisted local histories into a local SQLite index, then presents su
 
 The dashboard separates the text you typed from the full request context and marks every metric as exact, estimated, partial lower bound, or unavailable.
 
-## What's new in 0.8.0
+## What's new in 0.8.2
 
-- Import Antigravity CLI conversation databases as a separate source from Antigravity IDE.
-- Include committed active-WAL history through a validated, read-only in-memory SQLite snapshot.
-- Report recorded input, output, cache, and reasoning usage exactly when available, with honest partial, estimated, or unavailable fallbacks.
-- Count shared CLI/IDE conversations once, preferring only a fully parsed CLI copy while preserving incomplete prior history safely.
-- Show independent Antigravity CLI health, filters, contributors, comparisons, and chart segments throughout the dashboard.
+- Detect `Gemini 4 Argon` and other verified Antigravity models across Antigravity IDE and Antigravity CLI, with companion `brain/` transcript fallback so newly introduced model selections resolve automatically.
+- Import Antigravity IDE SQLite conversation databases, artifact-approval turns, and workspace summaries across both `~/.gemini/antigravity` and `~/.gemini/antigravity-ide`, preferring the newest migrated copy and exact recorded token metrics when present.
+- Import newer Codex CLI, VS Code, `exec`, and subagent rollout JSONL sessions that omit `event_msg:user_message`, recovering previously missed project folders, deduplicating copied pre-fork parent turns in forked rollouts, and summing multi-step turn token totals accurately.
+- Handle zero-byte truncated SQLite `-wal` files and FTS5 summary virtual tables cleanly during read-only snapshots.
+- Disambiguate project folders that share the same folder basename in the Project filter and turn table.
 
 Budgets and insights are informational. They do not interrupt, throttle, or block any source tool.
 
-Version 0.8.0 does not add cost tracking, notifications, arbitrary date ranges, or comparison chart overlays.
+Version 0.8.2 does not add cost tracking, notifications, arbitrary date ranges, or comparison chart overlays.
 
 ## Privacy
 
@@ -59,7 +59,7 @@ Version 0.8.0 does not add cost tracking, notifications, arbitrary date ranges, 
 | Claude Code | Exact from assistant usage when input, cache creation, cache read, and output components are all reported; otherwise a partial lower bound | Offline estimate |
 | OpenCode | Exact from exported message usage | Offline estimate |
 | Antigravity CLI | Exact for recorded request input, output, cache, and reasoning data when present; older sessions with missing metadata use labeled visible-content estimates, partial lower bounds, or unavailable values | Offline estimate from visible user text |
-| Antigravity IDE | Cumulative visible request context is a `≥` lower bound; visible output and exposed thinking are estimated; cache remains unavailable | Offline estimate from cleaned `<USER_REQUEST>` text |
+| Antigravity IDE | Exact when SQLite conversation databases record usage; for transcript-only or legacy sessions, cumulative visible request context is a `≥` lower bound, visible output and exposed thinking are estimated, and cache remains unavailable | Offline estimate from visible user text |
 
 Cached-input and reasoning-output values are shown separately and are not double-counted in totals.
 
@@ -95,7 +95,7 @@ When a budget is configured, Daily view recommends an allowance per remaining ho
 
 ## Install
 
-1. Build or download `token-usage-tracker-0.8.0.vsix`.
+1. Build or download `token-usage-tracker-0.8.2.vsix`.
 2. In VS Code or Antigravity, open **Extensions**.
 3. Choose **Install from VSIX...** and select the package.
 4. Open **Token Usage** from the Activity Bar or run **Token Usage: Open Dashboard** from the command palette.
@@ -105,7 +105,7 @@ When a budget is configured, Daily view recommends an allowance per remaining ho
 You can also install the package from a terminal:
 
 ```sh
-code --install-extension token-usage-tracker-0.8.0.vsix
+code --install-extension token-usage-tracker-0.8.2.vsix
 ```
 
 The VSIX is platform-neutral. The extension includes Windows and macOS source-path discovery, including OpenCode CLI installations managed through NVM on macOS.

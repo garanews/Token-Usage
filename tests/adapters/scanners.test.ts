@@ -14,6 +14,7 @@ import {
   resolveOpenCodeBinary
 } from "../../src/adapters/opencode-source.js";
 import { resolveSourcePaths } from "../../src/adapters/paths.js";
+import { plannerStep, userStep } from "../helpers/antigravity-cli-fixtures.js";
 
 const temporaryRoots: string[] = [];
 
@@ -133,6 +134,37 @@ describe("source scanners", () => {
     expect(result.complete).toBe(true);
     expect(result.sessions).toHaveLength(1);
     expect(result.turns).toHaveLength(1);
+  });
+
+  it("scans sessions and archived_sessions safely without reading top-level ~/.codex files when given a Codex data root", async () => {
+    const codexDataRoot = await temporaryRoot();
+    await mkdir(join(codexDataRoot, "sessions", "2026", "10"), { recursive: true });
+    await mkdir(join(codexDataRoot, "archived_sessions"), { recursive: true });
+    // Top-level files in ~/.codex (such as history.jsonl or auth.json) must never be scanned as rollout sessions
+    await writeFile(join(codexDataRoot, "history.jsonl"), "{not-a-rollout-and-broken-json");
+    await writeFile(join(codexDataRoot, "auth.json"), "{\"token\":\"never-read\"}");
+
+    const fixture = await readFile(resolve("tests/fixtures/codex-session.jsonl"), "utf8");
+    await writeFile(join(codexDataRoot, "sessions", "2026", "10", "active.jsonl"), fixture);
+    await writeFile(
+      join(codexDataRoot, "archived_sessions", "archived.jsonl"),
+      fixture.replace("codex-session-1", "codex-archived-1")
+    );
+
+    const resultFromDataRoot = await new CodexAdapter(codexDataRoot).scan();
+    expect(resultFromDataRoot.complete).toBe(true);
+    expect(resultFromDataRoot.issues).toEqual([]);
+    expect(resultFromDataRoot.sessions.map((s) => s.sourceSessionId).toSorted()).toEqual([
+      "codex-archived-1",
+      "codex-session-1"
+    ]);
+
+    const resultFromSessionsDir = await new CodexAdapter(join(codexDataRoot, "sessions")).scan();
+    expect(resultFromSessionsDir.complete).toBe(true);
+    expect(resultFromSessionsDir.sessions.map((s) => s.sourceSessionId).toSorted()).toEqual([
+      "codex-archived-1",
+      "codex-session-1"
+    ]);
   });
 
   it("scans Claude Code main and nested subagent transcripts without double counting", async () => {
@@ -320,6 +352,96 @@ describe("source scanners", () => {
     expect(result.turns).toHaveLength(1);
     expect(result.complete).toBe(false);
     expect(result.issues[0].message).toContain("legacy-session");
+  });
+
+  it("scans Antigravity IDE SQLite .db sessions and brain transcripts across both current and legacy roots, preferring newer migrated .db files", async () => {
+    const currentRoot = await temporaryRoot();
+    const legacyRoot = await temporaryRoot();
+    const SQL = await initSqlJs({
+      locateFile: (file) => resolve("node_modules/sql.js/dist", file)
+    });
+
+    const buildTrajectoryDb = (cascadeId: string, prompt: string, reply: string, model: number, inputTokens: number) => {
+      const db = new SQL.Database();
+      db.run("CREATE TABLE trajectory_meta (trajectory_id TEXT, cascade_id TEXT, trajectory_type INTEGER, source INTEGER)");
+      db.run("CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, metadata BLOB, step_payload BLOB)");
+      db.run("INSERT INTO trajectory_meta VALUES (?, ?, ?, ?)", [`traj-${cascadeId}`, cascadeId, 0, 1]);
+      for (const row of [
+        userStep(0, prompt, "2026-10-30T02:28:57.000Z"),
+        plannerStep(1, reply, { inputTokens, outputTokens: 50, cacheReadTokens: 20, thinkingOutputTokens: 10, model, provider: 24 })
+      ]) {
+        db.run("INSERT INTO steps VALUES (?, ?, ?, ?, ?)", [row.idx, row.stepType, row.status, row.metadata, row.stepPayload]);
+      }
+      const out = db.export();
+      db.close();
+      return out;
+    };
+
+    // Older copy in currentRoot (~/.gemini/antigravity-ide), newer migrated copy + Argon session in legacyRoot (~/.gemini/antigravity)
+    await mkdir(join(currentRoot, "conversations"), { recursive: true });
+    await mkdir(join(legacyRoot, "conversations"), { recursive: true });
+    const oldDbPath = join(currentRoot, "conversations", "migrated-1.db");
+    const newDbPath = join(legacyRoot, "conversations", "migrated-1.db");
+    const argonDbPath = join(legacyRoot, "conversations", "argon-ide-1.db");
+
+    await writeFile(oldDbPath, buildTrajectoryDb("migrated-1", "Old prompt", "Old reply", 1264, 100));
+    const { utimes } = await import("node:fs/promises");
+    await utimes(oldDbPath, new Date("2026-10-01T00:00:00Z"), new Date("2026-10-01T00:00:00Z"));
+
+    await writeFile(newDbPath, buildTrajectoryDb("migrated-1", "Migrated prompt", "Migrated reply", 1318, 300));
+    await utimes(newDbPath, new Date("2026-10-30T02:25:00Z"), new Date("2026-10-30T02:25:00Z"));
+
+    await writeFile(argonDbPath, buildTrajectoryDb("argon-ide-1", "Use Gemini 4 Argon", "Argon active", 1417, 500));
+
+    // Summary DB in legacyRoot with FTS virtual table schema entry + workspace project
+    const sumDb = new SQL.Database();
+    sumDb.run("CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, workspace_uris TEXT, parent_conversation_id TEXT, nesting_depth INTEGER)");
+    sumDb.run("INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?)", [
+      "argon-ide-1",
+      "Argon IDE Session",
+      JSON.stringify(["/Users/dev/Token-Usage"]),
+      null,
+      0
+    ]);
+    await writeFile(join(legacyRoot, "conversation_summaries.db"), sumDb.export());
+    sumDb.close();
+
+    // Also a transcript-only session in legacyRoot/brain
+    const legacyBrainLogs = join(legacyRoot, "brain", "legacy-brain-only", ".system_generated", "logs");
+    await mkdir(legacyBrainLogs, { recursive: true });
+    await writeFile(
+      join(legacyBrainLogs, "transcript_full.jsonl"),
+      await readFile(resolve("tests/fixtures/antigravity-transcript.jsonl"), "utf8")
+    );
+
+    const adapter = new AntigravityAdapter(currentRoot, legacyRoot, null);
+    const detected = await adapter.detect();
+    expect(detected.available).toBe(true);
+
+    const result = await adapter.scan();
+    expect(result.complete).toBe(true);
+    expect(result.issues).toEqual([]);
+    expect(result.sessions).toHaveLength(3);
+
+    const argonTurn = result.turns.find((t) => t.sourceSessionId === "argon-ide-1");
+    expect(argonTurn).toMatchObject({
+      source: "antigravity",
+      model: "Gemini 4 Argon (High)",
+      project: "/Users/dev/Token-Usage",
+      prompt: "Use Gemini 4 Argon"
+    });
+    expect(argonTurn?.metrics).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: "request_input", value: 520, quality: "exact" }),
+      expect.objectContaining({ kind: "output", value: 50, quality: "exact" }),
+      expect.objectContaining({ kind: "total", value: 570, quality: "exact" })
+    ]));
+
+    const migratedTurns = result.turns.filter((t) => t.sourceSessionId === "migrated-1");
+    expect(migratedTurns).toHaveLength(1);
+    expect(migratedTurns[0]).toMatchObject({
+      model: "Gemini 3.8 Flash (High)",
+      prompt: "Migrated prompt"
+    });
   });
 });
 

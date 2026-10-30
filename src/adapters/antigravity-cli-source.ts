@@ -1,4 +1,4 @@
-import { access, readdir } from "node:fs/promises";
+import { access, readdir, readFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 import initSqlJs, { type Database } from "sql.js";
 import type {
@@ -7,6 +7,7 @@ import type {
   SourceAvailability,
   SourceCheckpoint
 } from "../domain/types.js";
+import { extractAntigravityTranscriptModels } from "./antigravity.js";
 import {
   parseAntigravityCliConversation,
   type AntigravityCliStepRow
@@ -16,7 +17,7 @@ import { readSqliteSnapshot } from "./sqlite-wal-snapshot.js";
 
 export type SqliteSnapshotReader = (databasePath: string) => Promise<Uint8Array>;
 
-interface ConversationSummary {
+export interface ConversationSummary {
   executionScope: "main" | "subagent";
   project: string | null;
   title: string | null;
@@ -125,7 +126,7 @@ function projectFromWorkspaceUris(value: string | null): string | null {
   throw new Error("Invalid workspace_uris value in Antigravity CLI summary database");
 }
 
-function readConversation(
+export function readAntigravityConversation(
   database: Database,
   sourcePath: string
 ): { conversationId: string; rows: AntigravityCliStepRow[] } {
@@ -170,13 +171,22 @@ function findSummaryTable(database: Database): string {
   ]);
   const tables = queryRows(
     database,
-    "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"
+    "SELECT name, sql FROM sqlite_master WHERE type = 'table' ORDER BY name"
   );
   for (const row of tables) {
     if (typeof row.name !== "string") continue;
+    if (typeof row.sql === "string" && /^\s*CREATE\s+VIRTUAL\s+TABLE\b/iu.test(row.sql)) {
+      continue;
+    }
     const quotedName = row.name.replaceAll('"', '""');
+    let columnsInfo: Record<string, unknown>[];
+    try {
+      columnsInfo = queryRows(database, `PRAGMA table_info("${quotedName}")`);
+    } catch {
+      continue;
+    }
     const columns = new Set(
-      queryRows(database, `PRAGMA table_info("${quotedName}")`)
+      columnsInfo
         .map((column) => column.name)
         .filter((name): name is string => typeof name === "string")
     );
@@ -185,7 +195,7 @@ function findSummaryTable(database: Database): string {
   throw new Error("Antigravity CLI summary database has no compatible table");
 }
 
-function readSummaries(database: Database): Map<string, ConversationSummary> {
+export function readAntigravitySummaries(database: Database): Map<string, ConversationSummary> {
   const tableName = findSummaryTable(database).replaceAll('"', '""');
   const rows = queryRows(
     database,
@@ -210,6 +220,27 @@ FROM "${tableName}"`
     });
   }
   return summaries;
+}
+
+export async function readAntigravityTranscriptModels(
+  roots: readonly string[],
+  id: string
+): Promise<Map<number, string> | undefined> {
+  for (const root of roots) {
+    for (const fileName of ["transcript_full.jsonl", "transcript.jsonl"]) {
+      const candidate = join(root, "brain", id, ".system_generated", "logs", fileName);
+      try {
+        const content = await readFile(candidate, "utf8");
+        const models = extractAntigravityTranscriptModels(content);
+        if (models.size > 0) {
+          return models;
+        }
+      } catch {
+        // Companion transcript logs are optional enrichment.
+      }
+    }
+  }
+  return undefined;
 }
 
 export class AntigravityCliAdapter implements SourceAdapter {
@@ -275,7 +306,7 @@ export class AntigravityCliAdapter implements SourceAdapter {
       if (await pathExists(summaryPath)) {
         const database = new SQL.Database(await this.readSnapshot(summaryPath));
         try {
-          summaries = readSummaries(database);
+          summaries = readAntigravitySummaries(database);
         } finally {
           database.close();
         }
@@ -295,18 +326,23 @@ export class AntigravityCliAdapter implements SourceAdapter {
         const database = new SQL.Database(await this.readSnapshot(path));
         let conversation;
         try {
-          conversation = readConversation(database, path);
+          conversation = readAntigravityConversation(database, path);
         } finally {
           database.close();
         }
         const summary = summaries.get(conversation.conversationId);
+        const transcriptModels = await readAntigravityTranscriptModels(
+          [this.dataRoot],
+          conversation.conversationId
+        );
         const parsed = parseAntigravityCliConversation({
           conversationId: conversation.conversationId,
           sourcePath: path,
           title: summary?.title ?? null,
           project: summary?.project ?? null,
           executionScope: summary?.executionScope ?? "main",
-          rows: conversation.rows
+          rows: conversation.rows,
+          transcriptModels
         });
         sessions.push(parsed.session);
         turns.push(...parsed.turns);

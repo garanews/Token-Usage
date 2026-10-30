@@ -114,6 +114,27 @@ export function userStepWithoutTimestamp(
   return step(idx, 14, 3, stepMetadata, 19, stringField(2, prompt));
 }
 
+export function userStepWithArtifactApproval(
+  idx: number,
+  artifactUri: string,
+  timestampValue: string
+): AntigravityCliStepRow {
+  const stepMetadata = metadata(timestampValue, []);
+  const approvalPayload = concat(
+    stringField(1, artifactUri),
+    varintField(7, 1)
+  );
+  return step(idx, 14, 3, stepMetadata, 19, bytesField(7, approvalPayload));
+}
+
+export function userStepWithEmptyPayload(
+  idx: number,
+  timestampValue: string
+): AntigravityCliStepRow {
+  const stepMetadata = metadata(timestampValue, []);
+  return step(idx, 14, 3, stepMetadata, 19, new Uint8Array());
+}
+
 export function completedStep(
   idx: number,
   stepType: number,

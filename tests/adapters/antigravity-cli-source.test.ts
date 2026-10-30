@@ -395,4 +395,72 @@ describe("AntigravityCliAdapter", () => {
       issues: []
     });
   });
+
+  it("ignores FTS virtual tables in conversation_summaries.db and enriches unknown model codes from companion brain transcripts", async () => {
+    const root = await temporaryRoot();
+    const conversationPath = await discoveredDatabase(root, "argon-future.db");
+    const summaryPath = join(root, "conversation_summaries.db");
+    await writeFile(summaryPath, "snapshot supplied by test reader");
+
+    const transcriptDir = join(root, "brain", "cascade-future", ".system_generated", "logs");
+    await mkdir(transcriptDir, { recursive: true });
+    await writeFile(
+      join(transcriptDir, "transcript_full.jsonl"),
+      JSON.stringify({
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        step_index: 0,
+        created_at: "2026-10-30T02:28:57.000Z",
+        content: "<USER_REQUEST> Halo </USER_REQUEST><USER_SETTINGS_CHANGE> The user changed setting Model Selection from None to Gemini 4 Argon (Low). No need to comment on this change. </USER_SETTINGS_CHANGE>"
+      })
+    );
+
+    const summaryBytes = await summaryDatabase("cascade-future", {
+      title: "Argon Low Session",
+      workspaceUris: JSON.stringify(["/Users/dev/argon-project"])
+    });
+    // Inject a sqlite_master entry simulating an FTS5 virtual table sorted before conversation_summaries
+    const SQL = await initSqlJs({
+      locateFile: (file) => resolve("node_modules/sql.js/dist", file)
+    });
+    const dbWithFts = new SQL.Database(summaryBytes);
+    dbWithFts.run("PRAGMA writable_schema = ON");
+    dbWithFts.run(
+      "INSERT INTO sqlite_master (type, name, tbl_name, rootpage, sql) VALUES ('table', 'a_conversations_fts', 'a_conversations_fts', 0, 'CREATE VIRTUAL TABLE a_conversations_fts USING fts5(title, preview)')"
+    );
+    dbWithFts.run("PRAGMA writable_schema = OFF");
+    const ftsSummaryBytes = dbWithFts.export();
+    dbWithFts.close();
+
+    const convBytes = await conversationDatabase("cascade-future", [
+      userStep(0, "Halo", "2026-10-30T02:28:57.000Z"),
+      plannerStep(1, "Halo kembali!", {
+        inputTokens: 120,
+        outputTokens: 30,
+        model: 1998,
+        provider: 24
+      })
+    ]);
+
+    const snapshots = new Map<string, Uint8Array>([
+      [conversationPath, convBytes],
+      [summaryPath, ftsSummaryBytes]
+    ]);
+    const result = await new AntigravityCliAdapter(
+      root,
+      undefined,
+      async (path) => snapshots.get(path) ?? Promise.reject(new Error(`Missing ${path}`))
+    ).scan();
+
+    expect(result.complete).toBe(true);
+    expect(result.issues).toEqual([]);
+    expect(result.sessions[0]).toMatchObject({
+      title: "Argon Low Session",
+      project: "/Users/dev/argon-project"
+    });
+    expect(result.turns[0]).toMatchObject({
+      model: "Gemini 4 Argon (Low)",
+      project: "/Users/dev/argon-project"
+    });
+  });
 });

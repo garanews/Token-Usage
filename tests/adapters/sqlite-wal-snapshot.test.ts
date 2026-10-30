@@ -62,6 +62,20 @@ describe("applyCommittedWal", () => {
     expect(applyCommittedWal(base, wal)).toEqual(base);
   });
 
+  it("uses the base database when a checkpoint truncates the WAL to zero bytes", () => {
+    const base = databaseWithPages([page(1, 0x11)]);
+    const emptyWal = new Uint8Array(0);
+    const truncatedHeader = new Uint8Array(16);
+    const invalidDatabase = base.slice();
+    invalidDatabase[0] ^= 0xff;
+
+    expect(applyCommittedWal(base, emptyWal)).toEqual(base);
+    expect(() => applyCommittedWal(base, truncatedHeader)).toThrow(
+      "Invalid SQLite WAL header length"
+    );
+    expect(() => applyCommittedWal(invalidDatabase, emptyWal)).toThrow(/SQLite.*header/i);
+  });
+
   it("stops at a stale suffix left after WAL reset without truncation", () => {
     const base = databaseWithPages([page(1, 0x11), page(2, 0x22)]);
     const oldWal = walFile([
@@ -348,6 +362,20 @@ describe("readSqliteSnapshot", () => {
       size: beforeWal.size,
       mtimeMs: beforeWal.mtimeMs
     });
+  });
+
+  it("reads a database paired with a zero-byte truncated WAL file", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "token-usage-empty-wal-"));
+    temporaryDirectories.push(directory);
+    const databasePath = join(directory, "conversation_summaries.db");
+    const walPath = `${databasePath}-wal`;
+    const base = databaseWithPages([page(1, 0x77)]);
+    await writeFile(databasePath, base);
+    await writeFile(walPath, new Uint8Array(0));
+
+    const snapshot = await readSqliteSnapshot(databasePath);
+
+    expect(byteFromPage(snapshot, 1)).toBe(0x77);
   });
 });
 

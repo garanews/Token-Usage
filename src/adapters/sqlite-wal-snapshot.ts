@@ -34,6 +34,9 @@ export function applyCommittedWal(
   walBytes: Uint8Array
 ): Uint8Array {
   const pageSize = validateDatabase(databaseBytes);
+  if (walBytes.byteLength === 0) {
+    return databaseBytes.slice();
+  }
   const { frames, committedFrameIndex, committedPageCount } = validateWal(
     walBytes,
     pageSize

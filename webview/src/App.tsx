@@ -146,12 +146,68 @@ function metricFor(turn: NormalizedTurn, kind: TokenKind): TokenMetric | undefin
   return turn.metrics.find((metric) => metric.kind === kind);
 }
 
+function splitProjectSegments(project: string): string[] {
+  const withoutScheme = project.replace(/^file:\/\//iu, "");
+  return withoutScheme
+    .split(/[\\/]/u)
+    .filter(Boolean)
+    .map((segment) => {
+      try {
+        return decodeURIComponent(segment);
+      } catch {
+        return segment;
+      }
+    });
+}
+
 function projectName(project: string | null): string {
   if (!project) {
     return "—";
   }
-  const parts = project.split(/[\\/]/u).filter(Boolean);
+  const parts = splitProjectSegments(project);
   return parts.at(-1) ?? project;
+}
+
+function buildProjectOptionLabels(projects: readonly string[]): Map<string, string> {
+  const segmentsByProject = new Map<string, string[]>(
+    projects.map((item) => [item, splitProjectSegments(item)])
+  );
+  const depthByProject = new Map<string, number>(
+    projects.map((item) => [item, 1])
+  );
+
+  let changed = true;
+  while (changed) {
+    changed = false;
+    const groups = new Map<string, string[]>();
+    for (const item of projects) {
+      const segments = segmentsByProject.get(item) ?? [];
+      const depth = depthByProject.get(item) ?? 1;
+      const label = segments.length > 0 ? segments.slice(-depth).join("/") : item;
+      groups.set(label, [...(groups.get(label) ?? []), item]);
+    }
+    for (const colliding of groups.values()) {
+      if (colliding.length < 2) {
+        continue;
+      }
+      for (const item of colliding) {
+        const segments = segmentsByProject.get(item) ?? [];
+        const depth = depthByProject.get(item) ?? 1;
+        if (depth < segments.length) {
+          depthByProject.set(item, depth + 1);
+          changed = true;
+        }
+      }
+    }
+  }
+
+  const labels = new Map<string, string>();
+  for (const item of projects) {
+    const segments = segmentsByProject.get(item) ?? [];
+    const depth = depthByProject.get(item) ?? 1;
+    labels.set(item, segments.length > 0 ? segments.slice(-depth).join("/") : item);
+  }
+  return labels;
 }
 
 function SummaryCard({
@@ -491,13 +547,26 @@ export function App({
   const [page, setPage] = useState(0);
   const pageSize = 25;
 
-  const options = useMemo(
-    () => ({
+  const options = useMemo(() => {
+    const rawProjects = [
+      ...new Set(
+        snapshot.turns
+          .map((turn) => turn.project)
+          .filter((item): item is string => Boolean(item))
+      )
+    ];
+    const projectLabels = buildProjectOptionLabels(rawProjects);
+    const projects = rawProjects.toSorted(
+      (left, right) =>
+        (projectLabels.get(left) ?? left).localeCompare(projectLabels.get(right) ?? right)
+        || left.localeCompare(right)
+    );
+    return {
       models: [...new Set(snapshot.turns.map((turn) => turn.model).filter(Boolean))].toSorted(),
-      projects: [...new Set(snapshot.turns.map((turn) => turn.project).filter(Boolean))].toSorted()
-    }),
-    [snapshot.turns]
-  );
+      projects,
+      projectLabels
+    };
+  }, [snapshot.turns]);
 
   const filteredTurns = useMemo(() => {
     const needle = deferredSearch.trim().toLocaleLowerCase();
@@ -593,7 +662,11 @@ export function App({
             </SelectFilter>
             <SelectFilter label="Project" value={project} onChange={(value) => { setProject(value); setPage(0); }}>
               <option value="all">All projects</option>
-              {options.projects.map((item) => <option value={item!} key={item}>{projectName(item)}</option>)}
+              {options.projects.map((item) => (
+                <option value={item} key={item}>
+                  {options.projectLabels.get(item) ?? projectName(item)}
+                </option>
+              ))}
             </SelectFilter>
             <SelectFilter label="Quality" value={quality} onChange={(value) => { setQuality(value); setPage(0); }}>
               <option value="all">Exact + estimated + partial</option>
@@ -643,7 +716,11 @@ export function App({
                       ) : null}
                     </td>
                     <td>{turn.model ?? "—"}</td>
-                    <td>{projectName(turn.project)}</td>
+                    <td title={turn.project ?? undefined}>
+                      {turn.project
+                        ? (options.projectLabels.get(turn.project) ?? projectName(turn.project))
+                        : "—"}
+                    </td>
                     <td className="prompt-cell">
                       {turn.prompt
                         || (turn.executionScope === "subagent"

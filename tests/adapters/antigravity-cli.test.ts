@@ -15,6 +15,8 @@ import {
   plannerStepWithUsages,
   plannerStepWithoutUsage,
   userStep,
+  userStepWithArtifactApproval,
+  userStepWithEmptyPayload,
   userStepWithoutTimestamp,
   withUnknownField
 } from "../helpers/antigravity-cli-fixtures.js";
@@ -298,26 +300,73 @@ describe("parseAntigravityCliConversation", () => {
     ]);
   });
 
-  it.each([1016, 1050])(
-    "preserves unsupported model code %i without inventing a readable name",
-    (model) => {
-      const planner = plannerStep(1, "Done.", {
-        inputTokens: 4,
-        outputTokens: 2,
-        model,
-        provider: 24
-      });
-      const decoded = decodeAntigravityCliStep(planner);
-      const parsed = parseAntigravityCliConversation(conversation([
-        userStep(0, "Use the persisted model code.", "2026-08-04T07:45:00.000Z"),
-        planner
-      ]));
+  it.each([
+    [1016, "Gemini 3.1 Pro (High)"],
+    [1071, "Gemini 3.6 Flash (High)"],
+    [1084, "Gemini 3.5 Flash (High)"],
+    [1132, "Gemini 3.5 Flash (High)"],
+    [1264, "Gemini 3.6 Flash (High)"],
+    [1298, "Gemini 3.7 Flash (High)"],
+    [1318, "Gemini 3.8 Flash (High)"],
+    [1417, "Gemini 4 Argon (High)"]
+  ])("maps verified model code %i to %s", (model, expectedName) => {
+    const planner = plannerStep(1, "Done.", {
+      inputTokens: 4,
+      outputTokens: 2,
+      model,
+      provider: 24
+    });
+    const decoded = decodeAntigravityCliStep(planner);
+    const parsed = parseAntigravityCliConversation(conversation([
+      userStep(0, "Use the persisted model code.", "2026-08-04T07:45:00.000Z"),
+      planner
+    ]));
 
-      expect(decoded.usages[0].modelCode).toBe(model);
-      expect(decoded.model).toBeNull();
-      expect(parsed.turns[0].model).toBeNull();
-    }
-  );
+    expect(decoded.usages[0].modelCode).toBe(model);
+    expect(decoded.model).toBe(expectedName);
+    expect(parsed.turns[0].model).toBe(expectedName);
+  });
+
+  it("preserves unsupported model code 1050 without inventing a readable name, and does not let 1050 mask a verified usage model", () => {
+    const auxiliaryOnly = plannerStep(1, "Done.", {
+      inputTokens: 4,
+      outputTokens: 2,
+      model: 1050,
+      provider: 24
+    });
+    expect(decodeAntigravityCliStep(auxiliaryOnly).model).toBeNull();
+
+    const mixedUsages = plannerStepWithUsages(2, "Argon answer.", [
+      { inputTokens: 10, outputTokens: 2, model: 1050, provider: 24 },
+      { inputTokens: 100, outputTokens: 40, model: 1417, provider: 24 }
+    ]);
+    expect(decodeAntigravityCliStep(mixedUsages).model).toBe("Gemini 4 Argon (High)");
+  });
+
+  it("uses companion transcript model names for unknown future model codes and supports antigravity IDE source attribution", () => {
+    const futurePlanner = plannerStep(1, "Future model response.", {
+      inputTokens: 50,
+      outputTokens: 20,
+      model: 1999,
+      provider: 24
+    });
+    const parsed = parseAntigravityCliConversation(conversation([
+      userStep(0, "Test future model.", "2026-10-30T02:28:57.000Z"),
+      futurePlanner
+    ], {
+      source: "antigravity",
+      title: null,
+      transcriptModels: new Map([[0, "Gemini 4.5 Argon (High)"]])
+    }));
+
+    expect(parsed.session.source).toBe("antigravity");
+    expect(parsed.turns[0]).toMatchObject({
+      id: "antigravity:cascade-1:0",
+      source: "antigravity",
+      model: "Gemini 4.5 Argon (High)",
+      provider: "google"
+    });
+  });
 
   it("keeps request input unavailable when only a response is visible", () => {
     const parsed = parseAntigravityCliConversation(conversation([
@@ -445,5 +494,42 @@ describe("parseAntigravityCliConversation", () => {
     expect(parsed.issues).toEqual([
       expect.objectContaining({ idx: 2, message: expect.stringContaining("protobuf") })
     ]);
+  });
+
+  it("accepts artifact-approval user steps with proto3-omitted empty prompt while still rejecting empty user payloads", () => {
+    expect(() =>
+      decodeAntigravityCliStep(userStepWithEmptyPayload(0, "2026-10-30T03:00:00.000Z"))
+    ).toThrow("Antigravity CLI user response is missing");
+
+    const parsed = parseAntigravityCliConversation(conversation([
+      userStepWithArtifactApproval(
+        32,
+        "file:///Users/dev/.gemini/antigravity/brain/cascade-1/implementation_plan.md",
+        "2026-10-30T03:01:00.000Z"
+      ),
+      plannerStep(33, "Implementing approved plan.", {
+        inputTokens: 1200,
+        outputTokens: 300,
+        cacheReadTokens: 800,
+        thinkingOutputTokens: 100,
+        model: 1417,
+        provider: 24
+      })
+    ]));
+
+    expect(parsed.issues).toEqual([]);
+    expect(parsed.turns).toHaveLength(1);
+    expect(parsed.turns[0]).toMatchObject({
+      sourceTurnId: "32",
+      model: "Gemini 4 Argon (High)",
+      prompt: "",
+      response: "Implementing approved plan."
+    });
+    expect(metricsByKind(parsed)).toMatchObject({
+      typed_input: { value: 0, quality: "estimated" },
+      request_input: { value: 2000, quality: "exact" },
+      output: { value: 300, quality: "exact" },
+      total: { value: 2300, quality: "exact" }
+    });
   });
 });

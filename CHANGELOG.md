@@ -1,5 +1,17 @@
 # Change Log
 
+## 0.8.2
+
+- Detect `Gemini 4 Argon` and other verified Antigravity model codes across Antigravity IDE and Antigravity CLI SQLite histories, with companion `brain/` transcript fallback for future model names.
+- Import Antigravity IDE SQLite conversation databases (`conversations/*.db`), summary metadata (`conversation_summaries.db`), `brain/` transcripts, and artifact-approval turns across both `~/.gemini/antigravity` and `~/.gemini/antigravity-ide`.
+- Support empty zero-byte SQLite `-wal` files after checkpoint truncation and ignore FTS5 virtual tables when reading Antigravity summary databases.
+- Import newer Codex CLI, VS Code, `exec`, and subagent rollout JSONL sessions (`task_started` / `turn_context` / `response_item`) that omit `event_msg:user_message`, restoring missing project folders, skipping copied pre-fork parent history in forked subagent rollouts, and summing multi-step turn token usage without counting duplicate snapshots.
+- Disambiguate project folders that share the same basename in the dashboard Project filter and turn table.
+
+## 0.8.1
+
+- Keep usage-only internal Antigravity CLI planner steps healthy without raising false schema-loss warnings.
+
 ## 0.8.0
 
 - Import Antigravity CLI conversation databases independently from Antigravity IDE.

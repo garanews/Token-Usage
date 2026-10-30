@@ -87,7 +87,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       new AntigravityAdapter(
         antigravityRoot,
         defaults.antigravityLegacy,
-        new LocalAntigravityBridge()
+        new LocalAntigravityBridge(),
+        wasmPath
       )
     );
   }
