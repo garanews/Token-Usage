@@ -1,5 +1,9 @@
 # Change Log
 
+## 0.8.7
+
+- Place Codex turns with numeric `task_started.started_at` values on their real dates by interpreting Unix seconds correctly. This restores those turns to daily charts and period comparisons.
+
 ## 0.8.2
 
 - Detect `Gemini 4 Argon` and other verified Antigravity model codes across Antigravity IDE and Antigravity CLI SQLite histories, with companion `brain/` transcript fallback for future model names.

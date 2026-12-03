@@ -521,7 +521,9 @@ export function parseCodexSession(content: string, sourcePath: string): ParsedSe
           continue;
         }
       }
-      const startedTimestamp = toIso(payload.started_at ?? row.timestamp);
+      const startedTimestamp = toIso(
+        startedAtSeconds === null ? payload.started_at ?? row.timestamp : startedAtSeconds * 1000
+      ) ?? toIso(row.timestamp);
       if (pending && !hasAssistantOrUsageActivity(pending)) {
         if (startedTurnId) {
           pending.turnId = startedTurnId;

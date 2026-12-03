@@ -4,6 +4,50 @@ import { describe, expect, it } from "vitest";
 import { parseCodexSession } from "../../src/adapters/codex.js";
 
 describe("parseCodexSession", () => {
+  it("places turns with numeric task_started seconds on their actual calendar day", () => {
+    const startedAt = "2026-12-03T13:21:24.000Z";
+    const lines = [
+      {
+        timestamp: startedAt,
+        type: "session_meta",
+        payload: { id: "codex-december", timestamp: startedAt, cwd: "/project" }
+      },
+      {
+        timestamp: startedAt,
+        type: "event_msg",
+        payload: { type: "task_started", turn_id: "turn-1", started_at: 1796304084 }
+      },
+      {
+        timestamp: "2026-12-03T13:21:25.000Z",
+        type: "response_item",
+        payload: {
+          type: "message",
+          role: "user",
+          content: [{ type: "input_text", text: "Check the usage dashboard." }]
+        }
+      },
+      {
+        timestamp: "2026-12-03T13:21:26.000Z",
+        type: "event_msg",
+        payload: {
+          type: "token_count",
+          info: {
+            last_token_usage: { input_tokens: 90, output_tokens: 10, total_tokens: 100 },
+            total_token_usage: { input_tokens: 90, output_tokens: 10, total_tokens: 100 }
+          }
+        }
+      }
+    ].map((row) => JSON.stringify(row)).join("\n");
+
+    const result = parseCodexSession(lines, "/sessions/december.jsonl");
+
+    expect(result.turns).toHaveLength(1);
+    expect(result.turns[0].timestamp).toBe(startedAt);
+    expect(result.turns[0].metrics).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: "total", value: 100, quality: "exact" })
+    ]));
+  });
+
   it("pairs a prompt with visible replies and authoritative last-turn usage", async () => {
     const sourcePath = resolve("tests/fixtures/codex-session.jsonl");
     const content = await readFile(sourcePath, "utf8");
