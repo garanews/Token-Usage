@@ -94,7 +94,7 @@ export interface ComparisonMover {
   previous: ComparisonUsage;
   delta: number;
   deltaPercent: number | null;
-  quality: "exact" | "estimated";
+  quality: "exact" | "estimated" | "partial";
   kind: "increase" | "decrease" | "new" | "stopped";
 }
 

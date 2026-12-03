@@ -1,5 +1,9 @@
 # Change Log
 
+## 0.8.8
+
+- Show new contributors with incomplete current usage as a measured minimum in Top increases when the previous period has exactly zero usage. Keep other incomplete comparisons omitted.
+
 ## 0.8.7
 
 - Place Codex turns with numeric `task_started.started_at` values on their real dates by interpreting Unix seconds correctly. This restores those turns to daily charts and period comparisons.

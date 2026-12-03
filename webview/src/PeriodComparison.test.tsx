@@ -106,4 +106,26 @@ describe("PeriodComparison", () => {
     expect(screen.getByText(/Delta hidden because one period is a lower bound/u))
       .toBeInTheDocument();
   });
+
+  it("labels a new partial mover as a minimum increase", () => {
+    const partialMover = {
+      ...comparison.movers.sources.increases[0],
+      current: { tokens: 1_200, quality: "partial" as const },
+      previous: { tokens: 0, quality: "exact" as const },
+      delta: 1_200,
+      deltaPercent: null,
+      quality: "partial" as const,
+      kind: "new" as const
+    };
+    render(<PeriodComparison comparison={{
+      ...comparison,
+      movers: {
+        ...comparison.movers,
+        sources: { ...comparison.movers.sources, increases: [partialMover] }
+      }
+    }} granularity="daily" />);
+
+    expect(screen.getByText(/New · at least \+1[.,]200/u)).toBeInTheDocument();
+    expect(screen.getByText(/measured minimum/u)).toBeInTheDocument();
+  });
 });

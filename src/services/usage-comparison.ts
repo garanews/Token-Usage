@@ -191,8 +191,13 @@ function buildMovers(
     const current = usageFor(currentGroup?.turns ?? []);
     const previous = usageFor(previousGroup?.turns ?? []);
     const quality = comparisonQuality(current, previous);
+    const lowerBoundNew = current.quality === "partial"
+      && current.tokens != null
+      && current.tokens > 0
+      && previous.quality === "exact"
+      && previous.tokens === 0;
     if (
-      quality === "partial"
+      (quality === "partial" && !lowerBoundNew)
       || quality === "unavailable"
       || current.tokens == null
       || previous.tokens == null

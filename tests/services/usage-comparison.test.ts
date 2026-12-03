@@ -107,6 +107,38 @@ describe("buildPeriodComparison", () => {
     expect(comparison.deltaPercent).toBeNull();
   });
 
+  it("shows a measured minimum for new usage with unavailable turns", () => {
+    const now = new Date(2026, 6, 24, 12);
+    const comparison = buildPeriodComparison([
+      turn("measured", new Date(2026, 6, 24, 10), 150),
+      turn("unmeasured", new Date(2026, 6, 24, 11), null, "unavailable")
+    ], "daily", now);
+
+    expect(comparison.kind).toBe("unavailable");
+    expect(comparison.movers.sources.increases[0]).toMatchObject({
+      label: "Codex",
+      current: { tokens: 150, quality: "partial" },
+      previous: { tokens: 0, quality: "exact" },
+      delta: 150,
+      deltaPercent: null,
+      quality: "partial",
+      kind: "new"
+    });
+    expect(comparison.movers.sources.omittedCount).toBe(0);
+  });
+
+  it("still omits incomplete increases when the previous period has usage", () => {
+    const now = new Date(2026, 6, 24, 12);
+    const comparison = buildPeriodComparison([
+      turn("previous", new Date(2026, 6, 23, 10), 100),
+      turn("measured", new Date(2026, 6, 24, 10), 150),
+      turn("unmeasured", new Date(2026, 6, 24, 11), null, "unavailable")
+    ], "daily", now);
+
+    expect(comparison.movers.sources.increases).toEqual([]);
+    expect(comparison.movers.sources.omittedCount).toBe(1);
+  });
+
   it("ranks the top three increases and decreases and omits partial contributors", () => {
     const now = new Date(2026, 6, 24, 12);
     const turns = [

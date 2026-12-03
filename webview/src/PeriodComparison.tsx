@@ -52,6 +52,9 @@ function changeLabel(comparison: PeriodComparisonData): string {
 }
 
 function moverChange(mover: ComparisonMover): string {
+  if (mover.kind === "new" && mover.quality === "partial") {
+    return `New \u00b7 at least +${numberFormatter.format(mover.delta)}`;
+  }
   if (mover.kind === "new") return `New · ${formatSigned(mover.delta, mover.quality === "estimated")}`;
   if (mover.kind === "stopped") {
     return `${formatSigned(mover.delta, mover.quality === "estimated")} (-100.0%)`;
@@ -179,6 +182,11 @@ export function PeriodComparison({
             empty="No comparable decreases."
           />
         </div>
+        {movers.increases.some((mover) => mover.quality === "partial") ? (
+          <p className="comparison-omitted">
+            New usage marked ≥ is a measured minimum; its actual total may be higher.
+          </p>
+        ) : null}
         {movers.omittedCount > 0 ? (
           <p className="comparison-omitted">
             {movers.omittedCount} {DIMENSION_LABELS[dimension].toLowerCase()}
