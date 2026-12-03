@@ -2,7 +2,7 @@
   "name": "token-usage-tracker",
   "displayName": "Token Usage Tracker",
   "description": "Private, local token usage tracking for Codex, Claude Code, OpenCode, Antigravity, and proxied Ollama calls.",
-  "version": "0.8.5",
+  "version": "0.8.6",
   "publisher": "hadii",
   "icon": "media/icon.png",
   "license": "MIT",
@@ -161,6 +161,14 @@
           "type": "string",
           "default": "",
           "description": "Optional shared tracker-database path override."
+        },
+        "tokenUsage.projectOverrides": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Map source:session-id to a project path or URI when source metadata is missing or incorrect. Applied on each import without changing source files."
         },
         "tokenUsage.backgroundRefresh.enabled": {
           "type": "boolean",

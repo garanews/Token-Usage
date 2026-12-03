@@ -153,16 +153,22 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     refreshPromise = (async () => {
       provider.setLoading();
       try {
-        const retention = configuration.get<PromptRetention>("promptRetention", "full");
+        const currentConfiguration = vscode.workspace.getConfiguration("tokenUsage");
+        const retention = currentConfiguration.get<PromptRetention>("promptRetention", "full");
+        const projectOverrides = currentConfiguration.get<Record<string, string>>(
+          "projectOverrides",
+          {}
+        );
         const activeAdapters = enabledAdapters();
         const ollama = activeAdapters.find((adapter) => adapter.source === "ollama");
         const results = ollama
-          ? await new ImportCoordinator([ollama], store).refresh(retention)
+          ? await new ImportCoordinator([ollama], store, projectOverrides).refresh(retention)
           : [];
         if (ollama) await publishSnapshot();
         results.push(...await new ImportCoordinator(
           activeAdapters.filter((adapter) => adapter.source !== "ollama"),
-          store
+          store,
+          projectOverrides
         ).refresh(retention));
         output.appendLine(`[${new Date().toISOString()}] Import completed`);
         for (const result of results) {
@@ -277,7 +283,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       const sourceChanged = SOURCES.some((source) =>
         event.affectsConfiguration(`tokenUsage.sources.${sourceSetting(source)}.enabled`)
       );
-      if (sourceChanged) {
+      const projectOverridesChanged = event.affectsConfiguration("tokenUsage.projectOverrides");
+      if (sourceChanged || projectOverridesChanged) {
         void publishSnapshot();
         const activeRefresh = refreshPromise;
         if (activeRefresh) {

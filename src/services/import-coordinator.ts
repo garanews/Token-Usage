@@ -2,11 +2,55 @@ import type {
   ImportResult,
   SourceAdapter
 } from "../domain/types.js";
+import { fingerprint } from "../adapters/shared.js";
 
 export type PromptRetention = "full" | "countsOnly";
 
 export interface ImportStore {
   applyImport(result: ImportResult): Promise<void>;
+}
+
+export type ProjectOverrides = Readonly<Record<string, string>>;
+
+export function applyProjectOverrides(
+  result: ImportResult,
+  overrides: ProjectOverrides
+): ImportResult {
+  const projectFor = (sessionId: string): string | null =>
+    overrides[`${result.source}:${sessionId}`]?.trim() || null;
+  const changedSessions = new Set<string>();
+  const sessions = result.sessions.map((session) => {
+    const project = projectFor(session.sourceSessionId);
+    if (!project || project === session.project) return session;
+    changedSessions.add(session.sourceSessionId);
+    return {
+      ...session,
+      project,
+      fingerprint: fingerprint({ original: session.fingerprint, project })
+    };
+  });
+  let changedTurns = false;
+  const turns = result.turns.map((turn) => {
+    const project = projectFor(turn.sourceSessionId);
+    if (!project || project === turn.project) return turn;
+    changedTurns = true;
+    const updated = { ...turn, project, fingerprint: "" };
+    updated.fingerprint = fingerprint(updated);
+    return updated;
+  });
+  if (changedSessions.size === 0 && !changedTurns) return result;
+  const fingerprints = { ...result.checkpoint.fingerprints };
+  for (const session of sessions) {
+    if (changedSessions.has(session.sourceSessionId)) {
+      fingerprints[session.sourceSessionId] = session.fingerprint;
+    }
+  }
+  return {
+    ...result,
+    sessions,
+    turns,
+    checkpoint: { ...result.checkpoint, fingerprints }
+  };
 }
 
 export function reconcileAntigravityResults(results: ImportResult[]): ImportResult[] {
@@ -60,7 +104,8 @@ export class ImportCoordinator {
 
   constructor(
     private readonly adapters: SourceAdapter[],
-    private readonly store: ImportStore
+    private readonly store: ImportStore,
+    private readonly projectOverrides: ProjectOverrides = {}
   ) {}
 
   refresh(retention: PromptRetention): Promise<ImportResult[]> {
@@ -100,7 +145,9 @@ export class ImportCoordinator {
         });
       }
     }
-    const reconciled = reconcileAntigravityResults(scanned);
+    const reconciled = reconcileAntigravityResults(scanned).map((result) =>
+      applyProjectOverrides(result, this.projectOverrides)
+    );
 
     for (const result of reconciled) {
       const retained =

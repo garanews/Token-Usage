@@ -93,6 +93,30 @@ function sourceAdapter(result: ImportResult): SourceAdapter {
 }
 
 describe("ImportCoordinator", () => {
+  it("keeps a local project override when source metadata remains empty on refresh", async () => {
+    const source = sourceResult("antigravity", ["target", "other"]);
+    source.sessions = source.sessions.map((session) => ({ ...session, project: null }));
+    source.turns = source.turns.map((turn) => ({ ...turn, project: null }));
+    const applied: ImportResult[] = [];
+    const coordinator = new ImportCoordinator(
+      [sourceAdapter(source)],
+      { applyImport: async (result) => { applied.push(result); } },
+      { "antigravity:target": "/projects/Token-Usage" }
+    );
+
+    await coordinator.refresh("full");
+    await coordinator.refresh("full");
+
+    for (const result of applied) {
+      expect(result.sessions[0].project).toBe("/projects/Token-Usage");
+      expect(result.turns[0].project).toBe("/projects/Token-Usage");
+      expect(result.sessions[1].project).toBeNull();
+      expect(result.turns[1].project).toBeNull();
+      expect(result.checkpoint.fingerprints.target).toBe(result.sessions[0].fingerprint);
+    }
+    expect(source.sessions[0].project).toBeNull();
+  });
+
   it("strips future prompt content when counts-only retention is selected", async () => {
     const applied: ImportResult[] = [];
     const store = {

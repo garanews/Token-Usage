@@ -38,6 +38,8 @@ The proxy handles native `/api/chat` and `/api/generate` responses and OpenAI-co
 
 Records are saved under `~/.ollama-usage/sessions/YYYY-MM-DD.jsonl` by default. In VS Code settings, enable `tokenUsage.sources.ollama.enabled` and run **Token Usage: Refresh Now**. Set `tokenUsage.paths.ollama` if you start the proxy with a custom `--log-root`. The dashboard groups exact input/output counts by model and shows the upstream name next to each Ollama turn. Prompts and responses are never written to proxy logs.
 
+If an imported session has no project (or the wrong one), set `tokenUsage.projectOverrides` in VS Code settings. Use a key in the form `source:session-id`, for example `"antigravity:session-uuid": "/path/to/project"`, then run **Token Usage: Refresh Now**. Overrides are applied during import and do not modify the source application's database.
+
 ## Dashboard
 
 - Review **Today**, **Last 7 Days**, and **All Time** token summaries.
