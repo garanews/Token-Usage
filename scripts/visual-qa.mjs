@@ -392,7 +392,7 @@ const snapshot = {
   ]
 };
 
-async function verifyFiveSourceLayout(page, viewportLabel) {
+async function verifySourceLayout(page, viewportLabel) {
   const result = await page.evaluate(() => {
     const sourceLabels = Array.from(document.querySelectorAll(".legend > span"))
       .map((element) => element.textContent?.trim());
@@ -424,11 +424,12 @@ async function verifyFiveSourceLayout(page, viewportLabel) {
     "Codex",
     "Claude Code",
     "OpenCode",
+    "Ollama",
     "Antigravity IDE",
     "Antigravity CLI"
   ];
   if (JSON.stringify(result.sourceLabels) !== JSON.stringify(expectedLabels)) {
-    throw new Error(`${viewportLabel}: expected five source labels, received ${result.sourceLabels.join(", ")}`);
+    throw new Error(`${viewportLabel}: expected six source labels, received ${result.sourceLabels.join(", ")}`);
   }
   if (result.documentWidth > result.viewportWidth + 1) {
     throw new Error(
@@ -488,14 +489,14 @@ try {
   await budgetEditor.getByLabel("Monthly", { exact: true }).waitFor();
   await budgetEditor.getByRole("button", { name: "Cancel" }).click();
   await budgetEditor.waitFor({ state: "hidden" });
-  await verifyFiveSourceLayout(page, "Desktop");
+  await verifySourceLayout(page, "Desktop");
   await page.screenshot({ path: screenshotPath, fullPage: true });
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await verifyFiveSourceLayout(page, "Mobile");
+  await verifySourceLayout(page, "Mobile");
   await page.screenshot({ path: mobileScreenshotPath, fullPage: true });
-  console.log(`Desktop visual QA passed with five sources and no clipping: ${screenshotPath}`);
-  console.log(`Mobile visual QA passed with five sources and no clipping: ${mobileScreenshotPath}`);
+  console.log(`Desktop visual QA passed with six sources and no clipping: ${screenshotPath}`);
+  console.log(`Mobile visual QA passed with six sources and no clipping: ${mobileScreenshotPath}`);
 } finally {
   await browser.close();
   await new Promise((resolveClosed) => server.close(resolveClosed));

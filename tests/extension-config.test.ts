@@ -22,7 +22,7 @@ describe("extension background-import defaults", () => {
       default: ""
     });
     expect(source).toContain("new ClaudeAdapter(claudeRoot)");
-    expect(source).toContain('"sources.claude.enabled"');
+    expect(source).toContain("sourceSetting(adapter.source)");
   });
 
   it("enables and wires Antigravity CLI history by default", async () => {
@@ -47,7 +47,7 @@ describe("extension background-import defaults", () => {
       description: "Optional Antigravity CLI data-root override."
     });
     expect(source).toContain("new AntigravityCliAdapter(antigravityCliRoot, wasmPath)");
-    expect(source).toContain('"sources.antigravityCli.enabled"');
+    expect(source).toContain('source === "antigravity-cli" ? "antigravityCli" : source');
   });
 
   it("keeps background imports opt-in with a battery-conscious interval", async () => {
@@ -105,6 +105,6 @@ describe("extension background-import defaults", () => {
     expect(budgetBranch).toContain('type: "budgetError", requestId: message.requestId, message: errorMessage');
     expect(budgetBranch).not.toContain("coordinator.refresh");
     expect(listener).toContain("publications.onBudgetConfigurationChanged()");
-    expect(listener).not.toContain("refresh()");
+    expect(listener.split("const sourceChanged")[0]).not.toContain("refresh()");
   });
 });

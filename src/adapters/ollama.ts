@@ -1,0 +1,76 @@
+import type { NormalizedTurn, TokenMetric } from "../domain/types.js";
+import { calculateTotalMetric } from "../domain/token-metrics.js";
+import { fingerprint, textPreview, toIso, type ParsedSession } from "./shared.js";
+
+interface OllamaRecord {
+  schema?: unknown;
+  id?: unknown;
+  timestamp?: unknown;
+  host?: unknown;
+  model?: unknown;
+  endpoint?: unknown;
+  client?: unknown;
+  project?: unknown;
+  prompt_eval_count?: unknown;
+  eval_count?: unknown;
+  prompt_eval_duration?: unknown;
+  eval_duration?: unknown;
+}
+
+function exactCount(kind: TokenMetric["kind"], value: unknown): TokenMetric {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ? { kind, value, quality: "exact", basis: "Ollama final response usage" }
+    : { kind, value: null, quality: "unavailable", basis: "Ollama usage not reported" };
+}
+
+export function parseOllamaRecord(value: unknown, sourcePath: string): ParsedSession | null {
+  if (!value || typeof value !== "object") return null;
+  const row = value as OllamaRecord;
+  if (row.schema !== 1 || typeof row.id !== "string" || !row.id ||
+      typeof row.model !== "string" || !row.model) return null;
+  const timestamp = toIso(row.timestamp);
+  if (!timestamp) return null;
+
+  const project = typeof row.project === "string" && row.project ? row.project : null;
+  const host = typeof row.host === "string" && row.host ? row.host : "default";
+  const client = typeof row.client === "string" && row.client ? row.client : "Ollama client";
+  const metrics: TokenMetric[] = [
+    { kind: "typed_input", value: null, quality: "unavailable", basis: "Proxy does not retain prompts" },
+    exactCount("request_input", row.prompt_eval_count),
+    { kind: "cached_input", value: null, quality: "unavailable", basis: "Not logged by proxy" },
+    exactCount("output", row.eval_count),
+    { kind: "reasoning_output", value: null, quality: "unavailable", basis: "Not separately reported" }
+  ];
+  metrics.push(calculateTotalMetric(metrics));
+  const id = `ollama:${row.id}`;
+  const turn: NormalizedTurn = {
+    id,
+    source: "ollama",
+    sourceSessionId: id,
+    sourceTurnId: row.id,
+    executionScope: "main",
+    timestamp,
+    model: row.model,
+    provider: `ollama:${host}`,
+    project,
+    prompt: "",
+    response: "",
+    toolEventCount: 0,
+    metrics,
+    fingerprint: ""
+  };
+  turn.fingerprint = fingerprint(turn);
+  return {
+    session: {
+      source: "ollama",
+      sourceSessionId: id,
+      title: textPreview(client, `Ollama ${row.model}`),
+      project,
+      startedAt: timestamp,
+      updatedAt: timestamp,
+      sourcePath,
+      fingerprint: fingerprint({ id, turn: turn.fingerprint })
+    },
+    turns: [turn]
+  };
+}

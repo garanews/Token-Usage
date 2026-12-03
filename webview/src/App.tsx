@@ -47,6 +47,7 @@ const SOURCE_LABELS: Record<Source, string> = {
   codex: "Codex",
   claude: "Claude Code",
   opencode: "OpenCode",
+  ollama: "Ollama",
   antigravity: "Antigravity IDE",
   "antigravity-cli": "Antigravity CLI"
 };
@@ -66,7 +67,7 @@ const METRIC_LABELS: Record<TokenKind, string> = {
   total: "Total"
 };
 
-const numberFormatter = new Intl.NumberFormat();
+const numberFormatter = new Intl.NumberFormat("en-US");
 const timeFormatter = new Intl.DateTimeFormat(undefined, {
   hour: "2-digit",
   minute: "2-digit",
@@ -86,7 +87,7 @@ const fullDateFormatter = new Intl.DateTimeFormat("en-US", {
   day: "numeric",
   year: "numeric"
 });
-const compactNumberFormatter = new Intl.NumberFormat(undefined, {
+const compactNumberFormatter = new Intl.NumberFormat("en-US", {
   notation: "compact",
   maximumFractionDigits: 1
 });
@@ -119,12 +120,12 @@ function formatFullPeriod(point: TrendPoint): string {
   return `${fullDateFormatter.format(start)}–${fullDateFormatter.format(end)}`;
 }
 
-function formatTooltip(point: TrendPoint): string {
-  const total = SOURCES.reduce((sum, source) => sum + (point[source] ?? 0), 0);
+function formatTooltip(point: TrendPoint, sources: Source[]): string {
+  const total = sources.reduce((sum, source) => sum + (point[source] ?? 0), 0);
   return [
     formatFullPeriod(point),
     `Total: ${numberFormatter.format(total)}`,
-    ...SOURCES.map((source) =>
+    ...sources.map((source) =>
       `${SOURCE_LABELS[source]}: ${
         point[source] == null ? "Unavailable" : numberFormatter.format(point[source])
       }`
@@ -281,10 +282,11 @@ function TrendChart({
   onUsageGranularityChange: (granularity: UsageGranularity) => void;
 }) {
   const points = snapshot.trends[usageGranularity];
+  const sources = snapshot.enabledSources ?? SOURCES;
   const maximum = Math.max(
     1,
     ...points.map((point) =>
-      SOURCES.reduce((sum, source) => sum + (point[source] ?? 0), 0)
+      sources.reduce((sum, source) => sum + (point[source] ?? 0), 0)
     )
   );
   return (
@@ -294,7 +296,7 @@ function TrendChart({
         <div className="trend-controls">
           <AggregationSelector value={usageGranularity} onChange={onUsageGranularityChange} />
           <div className="legend" aria-label="Chart legend">
-            {SOURCES.map((source) => (
+            {sources.map((source) => (
               <span key={source}>
                 <i className={`source-dot source-${source}`} />
                 {SOURCE_LABELS[source]}
@@ -325,10 +327,10 @@ function TrendChart({
             <div
               className={`chart-column ${point.inProgress ? "in-progress" : ""}`}
               key={`${usageGranularity}:${point.startDate}`}
-              title={formatTooltip(point)}
+              title={formatTooltip(point, sources)}
             >
               <div className="bar-track">
-                {SOURCES.map((source) => {
+                {sources.map((source) => {
                   const value = point[source] ?? 0;
                   return (
                     <div
@@ -352,13 +354,14 @@ function TrendChart({
 
 function ImportHealth({ snapshot }: { snapshot: DashboardSnapshot }) {
   const bySource = new Map(snapshot.health.map((health) => [health.source, health]));
+  const sources = snapshot.enabledSources ?? SOURCES;
   return (
     <section className="panel health-panel">
       <header className="panel-heading">
         <h2>Import Health</h2>
       </header>
       <div className="health-list">
-        {SOURCES.map((source) => {
+        {sources.map((source) => {
           const health = bySource.get(source);
           const state = classifyImportHealth(health);
           const healthy = state === "healthy" || state === "healthy_with_warnings";
@@ -539,6 +542,10 @@ export function App({
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
   const [source, setSource] = useState("all");
+  const visibleSources = snapshot.enabledSources ?? SOURCES;
+  const effectiveSource = source === "all" || visibleSources.includes(source as Source)
+    ? source
+    : "all";
   const [model, setModel] = useState("all");
   const [project, setProject] = useState("all");
   const [quality, setQuality] = useState("all");
@@ -573,7 +580,7 @@ export function App({
     return snapshot.turns.filter((turn) => {
       const totalQuality = metricFor(turn, "total")?.quality ?? "unavailable";
       return (
-        (source === "all" || turn.source === source) &&
+        (effectiveSource === "all" || turn.source === effectiveSource) &&
         (model === "all" || turn.model === model) &&
         (project === "all" || turn.project === project) &&
         (quality === "all" || totalQuality === quality) &&
@@ -582,7 +589,7 @@ export function App({
           turn.response.toLocaleLowerCase().includes(needle))
       );
     });
-  }, [deferredSearch, model, project, quality, snapshot.turns, source]);
+  }, [deferredSearch, effectiveSource, model, project, quality, snapshot.turns]);
 
   const maxPage = Math.max(0, Math.ceil(filteredTurns.length / pageSize) - 1);
   const safePage = Math.min(page, maxPage);
@@ -652,9 +659,9 @@ export function App({
                 }}
               />
             </label>
-            <SelectFilter label="Source" value={source} onChange={(value) => { setSource(value); setPage(0); }}>
+            <SelectFilter label="Source" value={effectiveSource} onChange={(value) => { setSource(value); setPage(0); }}>
               <option value="all">All sources</option>
-              {SOURCES.map((item) => <option value={item} key={item}>{SOURCE_LABELS[item]}</option>)}
+              {visibleSources.map((item) => <option value={item} key={item}>{SOURCE_LABELS[item]}</option>)}
             </SelectFilter>
             <SelectFilter label="Model" value={model} onChange={(value) => { setModel(value); setPage(0); }}>
               <option value="all">All models</option>
@@ -713,6 +720,9 @@ export function App({
                       </span>
                       {turn.executionScope === "subagent" ? (
                         <span className="execution-badge">Subagent</span>
+                      ) : null}
+                      {turn.source === "ollama" && turn.provider?.startsWith("ollama:") ? (
+                        <span className="execution-badge">{turn.provider.slice(7)}</span>
                       ) : null}
                     </td>
                     <td>{turn.model ?? "—"}</td>

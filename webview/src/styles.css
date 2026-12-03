@@ -281,6 +281,10 @@ tr:focus-visible {
   background: #a958d1;
 }
 
+.source-ollama {
+  background: #38b99a;
+}
+
 .source-antigravity {
   background: #e49a24;
 }

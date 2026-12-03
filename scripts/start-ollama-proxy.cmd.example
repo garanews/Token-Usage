@@ -1,0 +1,4 @@
+@echo off
+cd /d "%~dp0.."
+python scripts\ollama-proxy.py --upstream workstation=http://YOUR-WORKSTATION:11434 --default workstation %*
+if errorlevel 1 pause

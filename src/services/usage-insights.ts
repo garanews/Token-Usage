@@ -12,6 +12,7 @@ const SOURCE_LABELS: Record<Source, string> = {
   codex: "Codex",
   claude: "Claude Code",
   opencode: "OpenCode",
+  ollama: "Ollama",
   antigravity: "Antigravity IDE",
   "antigravity-cli": "Antigravity CLI"
 };

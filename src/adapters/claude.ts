@@ -10,7 +10,6 @@ import {
 } from "../domain/token-metrics.js";
 import {
   fingerprint,
-  parseJsonLines,
   textPreview,
   toIso,
   type ParsedSession
@@ -131,25 +130,59 @@ function sourceSessionId(
   rawSessionId: string,
   sourcePath: string,
   executionScope: ExecutionScope,
-  rows: JsonObject[]
+  reportedAgentId: string | null
 ): string {
   if (executionScope === "main") {
     return rawSessionId;
   }
-  const reportedAgentId = rows
-    .map((row) => row.agentId)
-    .find((value): value is string => typeof value === "string" && value.length > 0);
   const fileAgentId = basename(sourcePath, ".jsonl").replace(/^agent-/u, "");
   return `${rawSessionId}:subagent:${reportedAgentId ?? fileAgentId}`;
 }
 
+function* lines(content: string): Generator<string> {
+  let start = 0;
+  while (start < content.length) {
+    const newline = content.indexOf("\n", start);
+    const end = newline < 0 ? content.length : newline;
+    yield content.slice(start, end);
+    start = end + 1;
+  }
+}
+
+function* parsedRows(content: string): Generator<{ row: JsonObject; index: number }> {
+  let index = 0;
+  for (const line of lines(content)) {
+    if (!line.trim()) continue;
+    try {
+      yield { row: asObject(JSON.parse(line)), index: index++ };
+    } catch {
+      // Source scan reports malformed rows; keep parsing the rest of the file.
+    }
+  }
+}
+
+export function claudeTranscriptMetadata(content: string): {
+  firstTimestamp: string;
+  malformed: number;
+} {
+  let firstTimestamp: string | null = null;
+  let malformed = 0;
+  for (const line of lines(content)) {
+    if (!line.trim()) continue;
+    try {
+      const timestamp = toIso(asObject(JSON.parse(line)).timestamp);
+      if (timestamp && (!firstTimestamp || timestamp < firstTimestamp)) {
+        firstTimestamp = timestamp;
+      }
+    } catch {
+      malformed += 1;
+    }
+  }
+  return { firstTimestamp: firstTimestamp ?? new Date(0).toISOString(), malformed };
+}
+
 export function firstClaudeTimestamp(content: string): string {
-  const timestamps = parseJsonLines(content)
-    .map(asObject)
-    .map((row) => toIso(row.timestamp))
-    .filter((value): value is string => value != null)
-    .toSorted();
-  return timestamps[0] ?? new Date(0).toISOString();
+  return claudeTranscriptMetadata(content).firstTimestamp;
 }
 
 export function parseClaudeSession(
@@ -158,16 +191,39 @@ export function parseClaudeSession(
   executionScope: ExecutionScope,
   seenAssistantMessageIds: Set<string> = new Set()
 ): ParsedSession {
-  const rows = parseJsonLines(content).map(asObject);
-  const rawSessionId = rows
-    .map((row) => row.sessionId)
-    .find((value): value is string => typeof value === "string" && value.length > 0)
-    ?? fingerprint(sourcePath).slice(0, 24);
-  const sessionId = sourceSessionId(rawSessionId, sourcePath, executionScope, rows);
-  const defaultProject = rows
-    .map((row) => row.cwd)
-    .find((value): value is string => typeof value === "string" && value.length > 0)
-    ?? null;
+  const lastAssistantRow = new Map<string, number>();
+  let rawSessionId: string | null = null;
+  let defaultProject: string | null = null;
+  let reportedAgentId: string | null = null;
+  let firstTimestampInFile: string | null = null;
+  for (const { row, index } of parsedRows(content)) {
+    if (!rawSessionId && typeof row.sessionId === "string" && row.sessionId) {
+      rawSessionId = row.sessionId;
+    }
+    if (!defaultProject && typeof row.cwd === "string" && row.cwd) {
+      defaultProject = row.cwd;
+    }
+    if (!reportedAgentId && typeof row.agentId === "string" && row.agentId) {
+      reportedAgentId = row.agentId;
+    }
+    const timestamp = toIso(row.timestamp);
+    if (timestamp && (!firstTimestampInFile || timestamp < firstTimestampInFile)) {
+      firstTimestampInFile = timestamp;
+    }
+    const message = asObject(row.message);
+    if (row.type === "assistant" && message.role === "assistant" &&
+        typeof message.id === "string" && message.id) {
+      lastAssistantRow.set(message.id, index);
+    }
+  }
+  // Claude may write several snapshots of one streamed assistant message.
+  // Keep the final snapshot so cumulative usage is counted once at its final value.
+  const sessionId = sourceSessionId(
+    rawSessionId ?? fingerprint(sourcePath).slice(0, 24),
+    sourcePath,
+    executionScope,
+    reportedAgentId
+  );
   let pending: PendingTurn | null = null;
   let turnIndex = 0;
   const turns: NormalizedTurn[] = [];
@@ -221,8 +277,13 @@ export function parseClaudeSession(
     pending = null;
   };
 
-  for (const row of rows) {
+  for (const { row, index } of parsedRows(content)) {
     const message = asObject(row.message);
+    if (row.type === "assistant" && message.role === "assistant" &&
+        typeof message.id === "string" && message.id &&
+        lastAssistantRow.get(message.id) !== index) {
+      continue;
+    }
     const rowScope: ExecutionScope =
       executionScope === "subagent" || row.isSidechain === true ? "subagent" : "main";
 
@@ -320,7 +381,7 @@ export function parseClaudeSession(
   }
   finalize();
 
-  const firstTimestamp = turns[0]?.timestamp ?? firstClaudeTimestamp(content);
+  const firstTimestamp = turns[0]?.timestamp ?? firstTimestampInFile ?? new Date(0).toISOString();
   const lastTimestamp = turns.at(-1)?.timestamp ?? firstTimestamp;
   return {
     session: {

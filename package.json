@@ -1,14 +1,14 @@
 {
   "name": "token-usage-tracker",
   "displayName": "Token Usage Tracker",
-  "description": "Private, local token usage tracking for Codex CLI & IDE, Claude Code CLI, OpenCode CLI, Antigravity CLI, and Antigravity IDE.",
-  "version": "0.8.2",
+  "description": "Private, local token usage tracking for Codex, Claude Code, OpenCode, Antigravity, and proxied Ollama calls.",
+  "version": "0.8.5",
   "publisher": "hadii",
   "icon": "media/icon.png",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/hanggaa/Token-Usage.git"
+    "url": "https://github.com/garanews/Token-Usage.git"
   },
   "engines": {
     "vscode": "^1.90.0"
@@ -112,6 +112,11 @@
           "default": true,
           "description": "Import OpenCode CLI sessions."
         },
+        "tokenUsage.sources.ollama.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Import local Ollama proxy usage logs. Enable after configuring the proxy."
+        },
         "tokenUsage.sources.antigravityCli.enabled": {
           "type": "boolean",
           "default": true,
@@ -136,6 +141,11 @@
           "type": "string",
           "default": "",
           "description": "Optional OpenCode data-root override."
+        },
+        "tokenUsage.paths.ollama": {
+          "type": "string",
+          "default": "",
+          "description": "Optional Ollama usage log root override (default: ~/.ollama-usage)."
         },
         "tokenUsage.paths.antigravityCli": {
           "type": "string",

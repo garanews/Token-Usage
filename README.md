@@ -5,10 +5,38 @@ Token Usage Tracker is a private, local-first VS Code-compatible extension for u
 - Codex CLI
 - Claude Code CLI
 - OpenCode CLI
+- Ollama through the optional local usage proxy
 - Antigravity CLI
 - Antigravity IDE
 
-It imports persisted local histories into a local SQLite index, then presents summaries, calendar trends, budgets, period comparisons, contributors, unusually heavy turns, import health, and per-turn details in one dashboard. Usage data never leaves your machine.
+It imports persisted local histories into a local SQLite index, then presents summaries, calendar trends, budgets, period comparisons, contributors, unusually heavy turns, import health, and per-turn details in one dashboard. The extension keeps usage data local. The optional Ollama proxy forwards requests to the Ollama servers you configure.
+
+## Ollama proxy (fork feature)
+
+Ollama does not provide a local history of token counts for calls made by arbitrary scripts. Run the included Python 3.10+ proxy on the computer running those scripts; it forwards the API response unchanged and writes one local JSONL record per completed generation. No Python packages are required.
+
+```powershell
+python scripts/ollama-proxy.py --upstream workstation=http://192.168.1.20:11434 --upstream colab=https://your-colab-tunnel.example --default workstation
+```
+
+On Windows, copy `scripts\start-ollama-proxy.cmd.example` to `scripts\start-ollama-proxy.cmd`, replace `YOUR-WORKSTATION` with your workstation's address, and run it. The local launcher is ignored by Git so your network address stays local. When a Colab tunnel is available, restart the proxy with `scripts\start-ollama-proxy.cmd --upstream colab=https://your-current-tunnel.example` and select it per request with `X-Ollama-Upstream: colab`.
+
+The proxy listens on `127.0.0.1:11435` by default. Change your script's Ollama base URL to `http://127.0.0.1:11435`. For a Colab call, send `X-Ollama-Upstream: colab`; otherwise the default upstream is used. Optional `X-Ollama-Client` and `X-Ollama-Project` headers label the call in the local log. For example, with Python `requests`:
+
+```python
+import requests
+
+response = requests.post(
+    "http://127.0.0.1:11435/api/chat",
+    headers={"X-Ollama-Upstream": "workstation", "X-Ollama-Client": "analysis.py"},
+    json={"model": "qwen:7b", "messages": [{"role": "user", "content": "Hi"}], "stream": False},
+)
+response.raise_for_status()
+```
+
+The proxy handles native `/api/chat` and `/api/generate` responses and OpenAI-compatible `/v1/chat/completions` and `/v1/completions`, including streaming. For OpenAI-compatible streaming it requests the final usage chunk from Ollama. Other API paths are forwarded but do not produce usage records. The proxy logs only completed successful calls with reported usage; interrupted calls and upstream errors are not counted. Direct calls to Ollama that bypass the proxy cannot be counted.
+
+Records are saved under `~/.ollama-usage/sessions/YYYY-MM-DD.jsonl` by default. In VS Code settings, enable `tokenUsage.sources.ollama.enabled` and run **Token Usage: Refresh Now**. Set `tokenUsage.paths.ollama` if you start the proxy with a custom `--log-root`. The dashboard groups exact input/output counts by model and shows the upstream name next to each Ollama turn. Prompts and responses are never written to proxy logs.
 
 ## Dashboard
 
@@ -26,7 +54,15 @@ It imports persisted local histories into a local SQLite index, then presents su
 
 The dashboard separates the text you typed from the full request context and marks every metric as exact, estimated, partial lower bound, or unavailable.
 
-## What's new in 0.8.2
+## Fork additions in 0.8.5
+
+- Import exact Ollama token counts captured by the optional local proxy, including native and OpenAI-compatible streaming calls across named upstreams.
+- Preserve the final usage snapshot of streamed Claude Code assistant messages.
+- Import Claude transcripts one at a time and scan sources sequentially to bound peak memory on large histories.
+- Display Ollama upstream names in the turn table and format dashboard numbers consistently across system locales.
+- Hide disabled sources from dashboard summaries, charts, filters, and import health; import Ollama first during refresh so its counts appear promptly.
+
+## What's new in upstream 0.8.2
 
 - Detect `Gemini 4 Argon` and other verified Antigravity models across Antigravity IDE and Antigravity CLI, with companion `brain/` transcript fallback so newly introduced model selections resolve automatically.
 - Import Antigravity IDE SQLite conversation databases, artifact-approval turns, and workspace summaries across both `~/.gemini/antigravity` and `~/.gemini/antigravity-ide`, preferring the newest migrated copy and exact recorded token metrics when present.
@@ -41,7 +77,8 @@ Version 0.8.2 does not add cost tracking, notifications, arbitrary date ranges, 
 ## Privacy
 
 - All indexed data stays in `~/.token-usage-tracker/usage.sqlite` by default.
-- No telemetry, cloud synchronization, or external network requests.
+- The extension has no telemetry, cloud synchronization, or external network requests.
+- The optional Ollama proxy makes only the upstream requests configured when you start it. It keeps usage logs on the local computer.
 - Source histories are read-only.
 - Authentication files are never read.
 - Antigravity CLI conversation databases at `~/.gemini/antigravity-cli/conversations/*.db` are read-only; committed active-WAL data is included through an in-memory snapshot without changing the source database.
@@ -58,6 +95,7 @@ Version 0.8.2 does not add cost tracking, notifications, arbitrary date ranges, 
 | Codex | Exact when reported in session JSONL | Offline estimate |
 | Claude Code | Exact from assistant usage when input, cache creation, cache read, and output components are all reported; otherwise a partial lower bound | Offline estimate |
 | OpenCode | Exact from exported message usage | Offline estimate |
+| Ollama | Exact when the proxied final response reports input and output counts; missing counts remain unavailable | Unavailable (proxy does not retain prompts) |
 | Antigravity CLI | Exact for recorded request input, output, cache, and reasoning data when present; older sessions with missing metadata use labeled visible-content estimates, partial lower bounds, or unavailable values | Offline estimate from visible user text |
 | Antigravity IDE | Exact when SQLite conversation databases record usage; for transcript-only or legacy sessions, cumulative visible request context is a `≥` lower bound, visible output and exposed thinking are estimated, and cache remains unavailable | Offline estimate from visible user text |
 
@@ -95,7 +133,7 @@ When a budget is configured, Daily view recommends an allowance per remaining ho
 
 ## Install
 
-1. Build or download `token-usage-tracker-0.8.2.vsix`.
+1. Build or download `token-usage-tracker-0.8.5.vsix`.
 2. In VS Code or Antigravity, open **Extensions**.
 3. Choose **Install from VSIX...** and select the package.
 4. Open **Token Usage** from the Activity Bar or run **Token Usage: Open Dashboard** from the command palette.

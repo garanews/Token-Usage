@@ -7,8 +7,10 @@ import { AntigravityAdapter } from "./adapters/antigravity-source.js";
 import { ClaudeAdapter } from "./adapters/claude-source.js";
 import { CodexAdapter } from "./adapters/codex-source.js";
 import { OpenCodeAdapter } from "./adapters/opencode-source.js";
+import { OllamaAdapter } from "./adapters/ollama-source.js";
 import { resolveSourcePaths } from "./adapters/paths.js";
-import type { SourceAdapter } from "./domain/types.js";
+import type { Source, SourceAdapter } from "./domain/types.js";
+import { SOURCES } from "./shared/dashboard.js";
 import type {
   BudgetResponse,
   DashboardSnapshot,
@@ -51,6 +53,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const codexRoot = configuredPath(configuration, "paths.codex", defaults.codex);
   const claudeRoot = configuredPath(configuration, "paths.claude", defaults.claude);
   const openCodeRoot = configuredPath(configuration, "paths.opencode", defaults.opencode);
+  const ollamaRoot = configuredPath(configuration, "paths.ollama", defaults.ollama);
   const antigravityCliRoot = configuredPath(
     configuration,
     "paths.antigravityCli",
@@ -68,32 +71,32 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   );
   const wasmPath = context.asAbsolutePath(join("dist", "sql-wasm.wasm"));
   const store = await TrackerStore.open({ databasePath: storagePath, wasmPath });
-  const adapters: SourceAdapter[] = [];
-
-  if (configuration.get<boolean>("sources.codex.enabled", true)) {
-    adapters.push(new CodexAdapter(codexRoot));
-  }
-  if (configuration.get<boolean>("sources.claude.enabled", true)) {
-    adapters.push(new ClaudeAdapter(claudeRoot));
-  }
-  if (configuration.get<boolean>("sources.opencode.enabled", true)) {
-    adapters.push(new OpenCodeAdapter(openCodeRoot, undefined, wasmPath));
-  }
-  if (configuration.get<boolean>("sources.antigravityCli.enabled", true)) {
-    adapters.push(new AntigravityCliAdapter(antigravityCliRoot, wasmPath));
-  }
-  if (configuration.get<boolean>("sources.antigravity.enabled", true)) {
-    adapters.push(
-      new AntigravityAdapter(
-        antigravityRoot,
-        defaults.antigravityLegacy,
-        new LocalAntigravityBridge(),
-        wasmPath
-      )
-    );
-  }
-
-  const coordinator = new ImportCoordinator(adapters, store);
+  const allAdapters: SourceAdapter[] = [
+    new CodexAdapter(codexRoot),
+    new ClaudeAdapter(claudeRoot),
+    new OpenCodeAdapter(openCodeRoot, undefined, wasmPath),
+    new OllamaAdapter(ollamaRoot),
+    new AntigravityCliAdapter(antigravityCliRoot, wasmPath),
+    new AntigravityAdapter(
+      antigravityRoot,
+      defaults.antigravityLegacy,
+      new LocalAntigravityBridge(),
+      wasmPath
+    )
+  ];
+  const sourceSetting = (source: Source): string =>
+    source === "antigravity-cli" ? "antigravityCli" : source;
+  const enabledAdapters = (): SourceAdapter[] => {
+    const current = vscode.workspace.getConfiguration("tokenUsage");
+    return allAdapters.filter((adapter) => current.get<boolean>(
+      `sources.${sourceSetting(adapter.source)}.enabled`,
+      adapter.source !== "ollama"
+    ));
+  };
+  const enabledSources = (): Source[] => {
+    const active = new Set(enabledAdapters().map((adapter) => adapter.source));
+    return SOURCES.filter((source) => active.has(source));
+  };
   const output = vscode.window.createOutputChannel("Token Usage Tracker");
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90);
   status.command = "tokenUsage.openDashboard";
@@ -105,13 +108,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   let refreshPromise: Promise<void> | null = null;
   let provider: DashboardWebviewProvider;
 
-  const buildSnapshotFromStore = async (budgets: UsageBudgets): Promise<DashboardSnapshot> =>
-    buildDashboardSnapshot(
-      await store.getTurns(),
-      await store.getHealth(),
-      new Date(),
-      budgets
-    );
+  const buildSnapshotFromStore = async (budgets: UsageBudgets): Promise<DashboardSnapshot> => {
+    const activeSources = enabledSources();
+    const active = new Set(activeSources);
+    return {
+      ...buildDashboardSnapshot(
+        (await store.getTurns()).filter((turn) => active.has(turn.source)),
+        (await store.getHealth()).filter((health) => active.has(health.source)),
+        new Date(),
+        budgets
+      ),
+      enabledSources: activeSources
+    };
+  };
 
   const publishDashboardSnapshot = async (snapshot: DashboardSnapshot): Promise<void> => {
     await provider.update(snapshot);
@@ -145,7 +154,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       provider.setLoading();
       try {
         const retention = configuration.get<PromptRetention>("promptRetention", "full");
-        const results = await coordinator.refresh(retention);
+        const activeAdapters = enabledAdapters();
+        const ollama = activeAdapters.find((adapter) => adapter.source === "ollama");
+        const results = ollama
+          ? await new ImportCoordinator([ollama], store).refresh(retention)
+          : [];
+        if (ollama) await publishSnapshot();
+        results.push(...await new ImportCoordinator(
+          activeAdapters.filter((adapter) => adapter.source !== "ollama"),
+          store
+        ).refresh(retention));
         output.appendLine(`[${new Date().toISOString()}] Import completed`);
         for (const result of results) {
           output.appendLine(
@@ -256,6 +274,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         "tokenUsage.budgets.monthly"
       ].some((key) => event.affectsConfiguration(key));
       if (budgetChanged) void publications.onBudgetConfigurationChanged();
+      const sourceChanged = SOURCES.some((source) =>
+        event.affectsConfiguration(`tokenUsage.sources.${sourceSetting(source)}.enabled`)
+      );
+      if (sourceChanged) {
+        void publishSnapshot();
+        const activeRefresh = refreshPromise;
+        if (activeRefresh) {
+          void activeRefresh.then(() => refresh());
+        } else {
+          void refresh();
+        }
+      }
     }),
   );
 

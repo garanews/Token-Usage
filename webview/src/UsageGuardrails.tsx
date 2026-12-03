@@ -29,11 +29,12 @@ const sourceLabels = {
   codex: "Codex",
   claude: "Claude Code",
   opencode: "OpenCode",
+  ollama: "Ollama",
   antigravity: "Antigravity IDE",
   "antigravity-cli": "Antigravity CLI"
 };
 const budgetKeys: Array<keyof UsageBudgets> = ["daily", "weekly", "monthly"];
-const numberFormatter = new Intl.NumberFormat();
+const numberFormatter = new Intl.NumberFormat("en-US");
 const forecastStatusLabels: Record<UsageForecast["status"], string> = {
   on_pace: "On pace",
   at_risk: "At risk",

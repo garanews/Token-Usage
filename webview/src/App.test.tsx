@@ -252,6 +252,34 @@ function renderApp(
 }
 
 describe("App", () => {
+  it("shows only enabled sources and their import health", () => {
+    const activeSources: DashboardSnapshot["enabledSources"] = [
+      "codex", "claude", "ollama", "antigravity"
+    ];
+    const ollamaTurn = {
+      ...fixtureTurn("ollama-turn", "ollama", "", 50),
+      model: "gemma3:1b",
+      provider: "ollama:workstation"
+    };
+    renderApp("daily", {
+      ...snapshot,
+      enabledSources: activeSources,
+      turns: [...snapshot.turns.filter((turn) => activeSources.includes(turn.source)), ollamaTurn],
+      health: [
+        ...snapshot.health.filter((health) => activeSources.includes(health.source)),
+        { source: "ollama", complete: true, completedAt: "2026-07-09T04:00:00.000Z", sessionCount: 1, turnCount: 1, issues: [] }
+      ]
+    });
+
+    const health = screen.getByRole("heading", { name: "Import Health" }).closest("section")!;
+    expect(within(health).getByText("Ollama")).toBeInTheDocument();
+    expect(within(health).queryByText("OpenCode")).toBeNull();
+    expect(within(health).queryByText("Antigravity CLI")).toBeNull();
+    expect(within(screen.getByLabelText("Chart legend")).queryByText("OpenCode")).toBeNull();
+    expect(within(screen.getByLabelText("Source")).queryByText("OpenCode")).toBeNull();
+    expect(screen.getByText("workstation")).toBeInTheDocument();
+  });
+
   it("renders the accepted overview, trend, health, and turn-table structure", () => {
     renderApp();
 
@@ -535,11 +563,11 @@ describe("App", () => {
 
     expect(screen.getByText("Jul 27–Aug 2").closest(".chart-column")).toHaveAttribute(
       "title",
-      "July 27, 2026–August 2, 2026\nTotal: 350\nCodex: 200\nClaude Code: Unavailable\nOpenCode: 100\nAntigravity IDE: 50\nAntigravity CLI: Unavailable"
+      "July 27, 2026–August 2, 2026\nTotal: 350\nCodex: 200\nClaude Code: Unavailable\nOpenCode: 100\nOllama: Unavailable\nAntigravity IDE: 50\nAntigravity CLI: Unavailable"
     );
     expect(screen.getByText("Dec 28–Jan 3").closest(".chart-column")).toHaveAttribute(
       "title",
-      "December 28, 2026–January 3, 2027\nTotal: 850\nCodex: 600\nClaude Code: Unavailable\nOpenCode: 200\nAntigravity IDE: 50\nAntigravity CLI: Unavailable"
+      "December 28, 2026–January 3, 2027\nTotal: 850\nCodex: 600\nClaude Code: Unavailable\nOpenCode: 200\nOllama: Unavailable\nAntigravity IDE: 50\nAntigravity CLI: Unavailable"
     );
   });
 

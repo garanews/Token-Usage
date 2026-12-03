@@ -82,4 +82,20 @@ describe("parseClaudeSession", () => {
     expect(first.turns).toHaveLength(2);
     expect(duplicate.turns).toEqual([]);
   });
+
+  it("uses the final cumulative usage snapshot for a streamed message", () => {
+    const rows = [
+      { type: "user", uuid: "u1", sessionId: "s1", timestamp: "2026-07-23T01:00:00Z", message: { role: "user", content: "Hi" } },
+      { type: "assistant", sessionId: "s1", timestamp: "2026-07-23T01:00:01Z", message: { role: "assistant", id: "m1", content: [{ type: "text", text: "Hel" }], usage: { input_tokens: 10, output_tokens: 1 } } },
+      { type: "assistant", sessionId: "s1", timestamp: "2026-07-23T01:00:02Z", message: { role: "assistant", id: "m1", content: [{ type: "text", text: "Hello" }], usage: { input_tokens: 10, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 4 } } }
+    ];
+    const result = parseClaudeSession(rows.map((row) => JSON.stringify(row)).join("\n"), "stream.jsonl", "main");
+    expect(result.turns).toHaveLength(1);
+    expect(result.turns[0].response).toBe("Hello");
+    expect(result.turns[0].metrics).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: "request_input", value: 10, quality: "exact" }),
+      expect.objectContaining({ kind: "output", value: 4, quality: "exact" }),
+      expect.objectContaining({ kind: "total", value: 14, quality: "exact" })
+    ]));
+  });
 });

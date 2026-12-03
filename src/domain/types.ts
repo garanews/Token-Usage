@@ -2,6 +2,7 @@ export type Source =
   | "codex"
   | "claude"
   | "opencode"
+  | "ollama"
   | "antigravity"
   | "antigravity-cli";
 

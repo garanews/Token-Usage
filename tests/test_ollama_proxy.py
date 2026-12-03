@@ -1,0 +1,133 @@
+"""Integration checks for the standard-library Ollama proxy."""
+
+import importlib.util
+import json
+import tempfile
+import threading
+import unittest
+from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from unittest.mock import patch
+
+
+MODULE_PATH = Path(__file__).resolve().parents[1] / "scripts" / "ollama-proxy.py"
+SPEC = importlib.util.spec_from_file_location("ollama_proxy", MODULE_PATH)
+proxy = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(proxy)
+
+
+class Upstream(BaseHTTPRequestHandler):
+    received = []
+
+    def do_POST(self):
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.received.append((self.path, request))
+        self.send_response(200)
+        if self.path.startswith("/v1/"):
+            self.send_header("Content-Type", "text/event-stream")
+            payload = (
+                b'data: {"model":"gemma:3b","choices":[{"delta":{"content":"hi"}}]}\n\n'
+                b'data: {"model":"gemma:3b","choices":[],"usage":{"prompt_tokens":8,"completion_tokens":3}}\n\n'
+                b'data: [DONE]\n\n'
+            )
+        elif request.get("stream") is False:
+            self.send_header("Content-Type", "application/json")
+            payload = b'{"model":"qwen:7b","response":"hi","done":true,"prompt_eval_count":12,"eval_count":4}'
+        else:
+            self.send_header("Content-Type", "application/x-ndjson")
+            payload = (
+                b'{"model":"qwen:7b","response":"hi","done":false}\n'
+                b'{"model":"qwen:7b","done":true,"prompt_eval_count":12,"eval_count":4,"eval_duration":1000000000}\n'
+            )
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def log_message(self, *_args):
+        pass
+
+
+class ProxyIntegrationTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.upstream = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
+        url = f"http://127.0.0.1:{self.upstream.server_port}"
+        self.server = ThreadingHTTPServer(
+            ("127.0.0.1", 0),
+            proxy.make_handler({"workstation": proxy.urlsplit(url)}, "workstation", Path(self.temp.name)),
+        )
+        self.threads = [
+            threading.Thread(target=server.serve_forever, daemon=True)
+            for server in (self.upstream, self.server)
+        ]
+        for thread in self.threads:
+            thread.start()
+        Upstream.received.clear()
+
+    def tearDown(self):
+        for server in (self.server, self.upstream):
+            server.shutdown()
+            server.server_close()
+        self.temp.cleanup()
+
+    def request(self, path, body):
+        connection = HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        connection.request("POST", path, json.dumps(body), {
+            "Content-Type": "application/json",
+            "X-Ollama-Client": "analysis.py",
+            "X-Ollama-Project": "sample",
+        })
+        response = connection.getresponse()
+        data = response.read()
+        connection.close()
+        self.assertEqual(response.status, 200)
+        return data
+
+    def records(self):
+        files = list((Path(self.temp.name) / "sessions").glob("*.jsonl"))
+        self.assertEqual(len(files), 1)
+        return [json.loads(line) for line in files[0].read_text().splitlines()]
+
+    def test_native_stream_is_forwarded_and_logged(self):
+        data = self.request("/api/generate", {"model": "qwen:7b", "prompt": "secret", "stream": True})
+        self.assertIn(b'"response":"hi"', data)
+        record = self.records()[0]
+        self.assertEqual((record["prompt_eval_count"], record["eval_count"]), (12, 4))
+        self.assertEqual(record["host"], "workstation")
+        self.assertEqual(record["client"], "analysis.py")
+        self.assertNotIn("secret", json.dumps(record))
+
+    def test_openai_stream_requests_usage_and_logs_final_chunk(self):
+        data = self.request("/v1/chat/completions", {"model": "gemma:3b", "stream": True})
+        self.assertIn(b"data: [DONE]", data)
+        self.assertTrue(Upstream.received[0][1]["stream_options"]["include_usage"])
+        record = self.records()[0]
+        self.assertEqual((record["prompt_eval_count"], record["eval_count"]), (8, 3))
+        self.assertEqual(record["model"], "gemma:3b")
+
+    def test_native_nonstream_response_is_logged(self):
+        data = self.request("/api/generate", {"model": "qwen:7b", "prompt": "secret", "stream": False})
+        self.assertEqual(json.loads(data)["response"], "hi")
+        record = self.records()[0]
+        self.assertEqual((record["prompt_eval_count"], record["eval_count"]), (12, 4))
+
+    def test_usage_log_falls_back_when_daily_file_is_locked(self):
+        record = {
+            "id": "locked-file-test", "timestamp": "2026-12-03T11:00:00Z",
+            "model": "gemma:3b", "prompt_eval_count": 8, "eval_count": 3,
+        }
+        original_open = Path.open
+
+        def sometimes_locked(path, mode="r", *args, **kwargs):
+            if path.name == "2026-12-03.jsonl" and mode == "ab":
+                raise PermissionError("daily file in use")
+            return original_open(path, mode, *args, **kwargs)
+
+        with patch.object(Path, "open", sometimes_locked):
+            proxy.append_record(Path(self.temp.name), record)
+        fallback = Path(self.temp.name) / "sessions" / "2026-12-03-locked-file-test.jsonl"
+        self.assertEqual(json.loads(fallback.read_text())["model"], "gemma:3b")
+
+
+if __name__ == "__main__":
+    unittest.main()

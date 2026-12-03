@@ -75,32 +75,31 @@ export class ImportCoordinator {
   }
 
   private async runRefresh(retention: PromptRetention): Promise<ImportResult[]> {
-    const scanned = await Promise.all(
-      this.adapters.map(async (adapter): Promise<ImportResult> => {
-        try {
-          return await adapter.scan();
-        } catch (error) {
-          return {
-            source: adapter.source,
-            complete: false,
-            sessions: [],
-            turns: [],
-            seenSessionIds: [],
-            issues: [
-              {
-                sourcePath: adapter.source,
-                severity: "error",
-                message: error instanceof Error ? error.message : String(error)
-              }
-            ],
-            checkpoint: {
-              completedAt: new Date().toISOString(),
-              fingerprints: {}
+    const scanned: ImportResult[] = [];
+    for (const adapter of this.adapters) {
+      try {
+        scanned.push(await adapter.scan());
+      } catch (error) {
+        scanned.push({
+          source: adapter.source,
+          complete: false,
+          sessions: [],
+          turns: [],
+          seenSessionIds: [],
+          issues: [
+            {
+              sourcePath: adapter.source,
+              severity: "error",
+              message: error instanceof Error ? error.message : String(error)
             }
-          };
-        }
-      })
-    );
+          ],
+          checkpoint: {
+            completedAt: new Date().toISOString(),
+            fingerprints: {}
+          }
+        });
+      }
+    }
     const reconciled = reconcileAntigravityResults(scanned);
 
     for (const result of reconciled) {

@@ -33,6 +33,7 @@ function emptySources(): Record<Source, SourceAccumulator> {
     codex: { value: 0, seen: false, qualities: new Set() },
     claude: { value: 0, seen: false, qualities: new Set() },
     opencode: { value: 0, seen: false, qualities: new Set() },
+    ollama: { value: 0, seen: false, qualities: new Set() },
     antigravity: { value: 0, seen: false, qualities: new Set() },
     "antigravity-cli": { value: 0, seen: false, qualities: new Set() }
   };
@@ -70,6 +71,7 @@ function buildTrend(turns: NormalizedTurn[], periods: CalendarPeriod[]): TrendPo
       codex: sourceValues.codex.seen ? sourceValues.codex.value : null,
       claude: sourceValues.claude.seen ? sourceValues.claude.value : null,
       opencode: sourceValues.opencode.seen ? sourceValues.opencode.value : null,
+      ollama: sourceValues.ollama.seen ? sourceValues.ollama.value : null,
       antigravity: sourceValues.antigravity.seen ? sourceValues.antigravity.value : null,
       "antigravity-cli": sourceValues["antigravity-cli"].seen
         ? sourceValues["antigravity-cli"].value

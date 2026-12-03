@@ -12,7 +12,7 @@ export interface PeriodComparisonProps {
   granularity: UsageGranularity;
 }
 
-const numberFormatter = new Intl.NumberFormat();
+const numberFormatter = new Intl.NumberFormat("en-US");
 const dateTimeFormatter = new Intl.DateTimeFormat("en-US", {
   month: "short",
   day: "numeric",

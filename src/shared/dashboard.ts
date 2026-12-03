@@ -127,6 +127,7 @@ export interface TrendPoint {
   codex: number | null;
   claude: number | null;
   opencode: number | null;
+  ollama?: number | null;
   antigravity: number | null;
   "antigravity-cli": number | null;
   partialSources?: Source[];
@@ -134,6 +135,7 @@ export interface TrendPoint {
 
 export interface DashboardSnapshot {
   generatedAt: string;
+  enabledSources?: Source[];
   summaries: {
     today: UsageSummary;
     sevenDays: UsageSummary;
@@ -168,6 +170,7 @@ export const SOURCES: Source[] = [
   "codex",
   "claude",
   "opencode",
+  "ollama",
   "antigravity",
   "antigravity-cli"
 ];

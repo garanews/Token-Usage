@@ -7,3 +7,6 @@ coverage/
 .superpowers/
 .token-usage-tracker/
 *.log
+__pycache__/
+*.pyc
+scripts/start-ollama-proxy.cmd

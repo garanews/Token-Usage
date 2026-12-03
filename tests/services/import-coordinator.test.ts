@@ -126,6 +126,30 @@ describe("ImportCoordinator", () => {
     expect(scans).toBe(1);
   });
 
+  it("scans large source histories one at a time to cap peak memory", async () => {
+    let active = 0;
+    let peak = 0;
+    const makeAdapter = (source: "codex" | "claude"): SourceAdapter => ({
+      source,
+      detect: async () => ({ available: true, detail: "available", roots: [] }),
+      scan: async () => {
+        active += 1;
+        peak = Math.max(peak, active);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        active -= 1;
+        return sourceResult(source, [source]);
+      }
+    });
+    const coordinator = new ImportCoordinator(
+      [makeAdapter("codex"), makeAdapter("claude")],
+      { applyImport: async () => undefined }
+    );
+
+    await coordinator.refresh("full");
+
+    expect(peak).toBe(1);
+  });
+
   it("prefers parsed Antigravity CLI sessions over duplicate IDE sessions", async () => {
     const ide = {
       ...sourceResult("antigravity", ["shared", "ide-only"]),

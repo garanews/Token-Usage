@@ -8,14 +8,13 @@ import type {
   SourceCheckpoint
 } from "../domain/types.js";
 import {
-  firstClaudeTimestamp,
+  claudeTranscriptMetadata,
   parseClaudeSession
 } from "./claude.js";
 import { walkFiles } from "./files.js";
 import { importResult } from "./result.js";
 
 interface TranscriptFile {
-  content: string;
   executionScope: ExecutionScope;
   firstTimestamp: string;
   path: string;
@@ -26,21 +25,6 @@ function executionScope(root: string, path: string): ExecutionScope {
   return segments.includes("subagents") && /^agent-.*\.jsonl$/u.test(basename(path))
     ? "subagent"
     : "main";
-}
-
-function malformedLineCount(content: string): number {
-  let malformed = 0;
-  for (const line of content.split(/\r?\n/u)) {
-    if (!line.trim()) {
-      continue;
-    }
-    try {
-      JSON.parse(line);
-    } catch {
-      malformed += 1;
-    }
-  }
-  return malformed;
 }
 
 export class ClaudeAdapter implements SourceAdapter {
@@ -72,7 +56,7 @@ export class ClaudeAdapter implements SourceAdapter {
     for (const path of files) {
       try {
         const content = await readFile(path, "utf8");
-        const malformed = malformedLineCount(content);
+        const { malformed, firstTimestamp } = claudeTranscriptMetadata(content);
         if (malformed > 0) {
           issues.push({
             sourcePath: path,
@@ -83,9 +67,8 @@ export class ClaudeAdapter implements SourceAdapter {
           });
         }
         transcripts.push({
-          content,
           executionScope: executionScope(this.projectsRoot, path),
-          firstTimestamp: firstClaudeTimestamp(content),
+          firstTimestamp,
           path
         });
       } catch (error) {
@@ -102,15 +85,24 @@ export class ClaudeAdapter implements SourceAdapter {
       left.firstTimestamp.localeCompare(right.firstTimestamp)
       || left.path.localeCompare(right.path)
     )) {
-      const parsed = parseClaudeSession(
-        transcript.content,
-        transcript.path,
-        transcript.executionScope,
-        seenAssistantMessageIds
-      );
-      if (parsed.turns.length > 0) {
-        sessions.push(parsed.session);
-        turns.push(...parsed.turns);
+      try {
+        const content = await readFile(transcript.path, "utf8");
+        const parsed = parseClaudeSession(
+          content,
+          transcript.path,
+          transcript.executionScope,
+          seenAssistantMessageIds
+        );
+        if (parsed.turns.length > 0) {
+          sessions.push(parsed.session);
+          turns.push(...parsed.turns);
+        }
+      } catch (error) {
+        issues.push({
+          sourcePath: transcript.path,
+          severity: "error",
+          message: error instanceof Error ? error.message : String(error)
+        });
       }
     }
 
