@@ -2,7 +2,7 @@
   "name": "token-usage-tracker",
   "displayName": "Token Usage Tracker",
   "description": "Private, local token usage tracking for Codex, Claude Code, OpenCode, Antigravity, and proxied Ollama calls.",
-  "version": "0.8.8",
+  "version": "0.8.9",
   "publisher": "hadii",
   "icon": "media/icon.png",
   "license": "MIT",

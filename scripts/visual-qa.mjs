@@ -256,6 +256,7 @@ const snapshot = {
         inProgress: index === 13,
         codex: 650_000 + (index % 5) * 70_000,
         claude: 510_000 + (index % 4) * 65_000,
+        ollama: 1_000 + index * 100,
         opencode: 420_000 + (index % 4) * 80_000,
         antigravity: 250_000 + (index % 3) * 60_000,
         "antigravity-cli": 320_000 + (index % 4) * 55_000,
@@ -273,6 +274,7 @@ const snapshot = {
         inProgress: index === 11,
         codex: 3_750_000 + (index % 5) * 420_000,
         claude: 3_100_000 + (index % 4) * 390_000,
+        ollama: 7_000 + index * 700,
         opencode: 2_450_000 + (index % 4) * 480_000,
         antigravity: 1_500_000 + (index % 3) * 360_000,
         "antigravity-cli": 1_920_000 + (index % 4) * 330_000,
@@ -290,6 +292,7 @@ const snapshot = {
         inProgress: index === 11,
         codex: 15_600_000 + (index % 5) * 1_700_000,
         claude: 12_400_000 + (index % 4) * 1_520_000,
+        ollama: 30_000 + index * 3_000,
         opencode: 10_080_000 + (index % 4) * 1_920_000,
         antigravity: 6_000_000 + (index % 3) * 1_440_000,
         "antigravity-cli": 7_680_000 + (index % 4) * 1_320_000,
@@ -394,10 +397,10 @@ const snapshot = {
 
 async function verifySourceLayout(page, viewportLabel) {
   const result = await page.evaluate(() => {
-    const sourceLabels = Array.from(document.querySelectorAll(".legend > span"))
+    const sourceLabels = Array.from(document.querySelectorAll(".legend > button:not(:first-child)"))
       .map((element) => element.textContent?.trim());
     const clippedLabels = Array.from(
-      document.querySelectorAll(".legend > span, .health-row > span")
+      document.querySelectorAll(".legend > button, .health-row > span")
     ).filter((element) => {
       const bounds = element.getBoundingClientRect();
       return bounds.left < 0 || bounds.right > document.documentElement.clientWidth + 1;
@@ -472,6 +475,15 @@ try {
   await page.getByText("Weekly", { exact: true }).click();
   await page.getByRole("radio", { name: "Weekly" }).check();
   await page.getByRole("img", { name: "Weekly token usage by source" }).waitFor();
+  const chartLegend = page.getByRole("group", { name: "Chart legend" });
+  await chartLegend.getByRole("button", { name: "Ollama" }).click();
+  await page.getByRole("img", { name: "Weekly Ollama token usage" }).waitFor();
+  const ollamaHeight = await page.locator(".chart-column.in-progress .source-ollama")
+    .evaluate((element) => element.getBoundingClientRect().height);
+  if (ollamaHeight < 5) {
+    throw new Error(`Ollama focus did not produce a readable bar: ${ollamaHeight}px`);
+  }
+  await chartLegend.getByRole("button", { name: "All" }).click();
   await page.getByRole("heading", { name: "Usage Guardrails" }).waitFor();
   await page.getByText("Projected total", { exact: true }).waitFor();
   await page.getByText("Likely to exceed", { exact: true }).waitFor();

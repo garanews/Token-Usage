@@ -281,12 +281,17 @@ function TrendChart({
   usageGranularity: UsageGranularity;
   onUsageGranularityChange: (granularity: UsageGranularity) => void;
 }) {
+  const [focusedSource, setFocusedSource] = useState<Source | null>(null);
   const points = snapshot.trends[usageGranularity];
   const sources = snapshot.enabledSources ?? SOURCES;
+  const selectedSource = focusedSource && sources.includes(focusedSource)
+    ? focusedSource
+    : null;
+  const visibleSources = selectedSource ? [selectedSource] : sources;
   const maximum = Math.max(
     1,
     ...points.map((point) =>
-      sources.reduce((sum, source) => sum + (point[source] ?? 0), 0)
+      visibleSources.reduce((sum, source) => sum + (point[source] ?? 0), 0)
     )
   );
   return (
@@ -295,20 +300,39 @@ function TrendChart({
         <h2>Usage Over Time</h2>
         <div className="trend-controls">
           <AggregationSelector value={usageGranularity} onChange={onUsageGranularityChange} />
-          <div className="legend" aria-label="Chart legend">
+          <div className="legend" role="group" aria-label="Chart legend">
+            <button
+              type="button"
+              aria-pressed={selectedSource === null}
+              onClick={() => setFocusedSource(null)}
+            >
+              All
+            </button>
             {sources.map((source) => (
-              <span key={source}>
+              <button
+                type="button"
+                key={source}
+                aria-pressed={selectedSource === source}
+                onClick={() => setFocusedSource(source)}
+              >
                 <i className={`source-dot source-${source}`} />
                 {SOURCE_LABELS[source]}
-              </span>
+              </button>
             ))}
           </div>
         </div>
       </header>
+      <p className="trend-scale-hint">
+        {selectedSource
+          ? `${SOURCE_LABELS[selectedSource]} shown on its own linear scale.`
+          : "Select a source above to rescale smaller usage."}
+      </p>
       <div
         className="chart"
         role="img"
-        aria-label={`${GRANULARITY_LABELS[usageGranularity]} token usage by source`}
+        aria-label={selectedSource
+          ? `${GRANULARITY_LABELS[usageGranularity]} ${SOURCE_LABELS[selectedSource]} token usage`
+          : `${GRANULARITY_LABELS[usageGranularity]} token usage by source`}
         style={{ "--bucket-count": points.length } as CSSProperties}
       >
         <div className="y-axis" aria-hidden="true">
@@ -327,10 +351,10 @@ function TrendChart({
             <div
               className={`chart-column ${point.inProgress ? "in-progress" : ""}`}
               key={`${usageGranularity}:${point.startDate}`}
-              title={formatTooltip(point, sources)}
+              title={formatTooltip(point, visibleSources)}
             >
               <div className="bar-track">
-                {sources.map((source) => {
+                {visibleSources.map((source) => {
                   const value = point[source] ?? 0;
                   return (
                     <div

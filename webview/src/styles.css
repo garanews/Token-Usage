@@ -188,6 +188,8 @@ tr:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
   min-height: 22px;
 }
 
@@ -247,16 +249,43 @@ tr:focus-visible {
 .legend {
   display: flex;
   align-items: center;
-  gap: 18px;
+  flex-wrap: wrap;
+  gap: 4px;
   color: var(--vscode-descriptionForeground, #b1b3b4);
   font-size: 10px;
 }
 
-.legend span,
+.legend button,
 .health-row span {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+}
+
+.legend button {
+  padding: 3px 5px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.legend button[aria-pressed="true"] {
+  border-color: var(--vscode-button-border, #555a5d);
+  color: var(--vscode-foreground, #fff);
+}
+
+.legend button:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder, #007fd4);
+  outline-offset: 1px;
+}
+
+.trend-scale-hint {
+  margin: 8px 0 0;
+  color: var(--vscode-descriptionForeground, #85898b);
+  font-size: 10px;
 }
 
 .source-dot {

@@ -441,6 +441,46 @@ describe("App", () => {
     expect(within(within(guardrails).getByText("Projected total").parentElement!).getByText(/≥3[.,]500/u)).toBeInTheDocument();
   });
 
+  it("rescales a small source when its chart legend button is selected", () => {
+    const daily = [
+      {
+        ...snapshot.trends.daily[0],
+        codex: 932_588_287,
+        ollama: null
+      },
+      {
+        ...snapshot.trends.daily[1],
+        codex: 4_029_572,
+        ollama: 186_743
+      }
+    ];
+    const { container } = renderApp("daily", {
+      ...snapshot,
+      enabledSources: ["codex", "ollama"],
+      trends: { ...snapshot.trends, daily }
+    });
+    const legend = screen.getByRole("group", { name: "Chart legend" });
+    const tinySegment = container.querySelector<HTMLElement>(
+      ".chart-column.in-progress .source-ollama"
+    );
+    expect(tinySegment).not.toBeNull();
+    expect(Number.parseFloat(tinySegment!.style.height)).toBeLessThan(1);
+
+    fireEvent.click(within(legend).getByRole("button", { name: "Ollama" }));
+
+    expect(within(legend).getByRole("button", { name: "Ollama" }))
+      .toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("img", { name: "Daily Ollama token usage" })).toBeInTheDocument();
+    expect(container.querySelector(".chart-column.in-progress .source-ollama"))
+      .toHaveStyle({ height: "100%" });
+    expect(container.querySelector(".chart-column.in-progress .source-codex")).toBeNull();
+    expect(screen.getByText(/Ollama shown on its own linear scale/u)).toBeInTheDocument();
+
+    fireEvent.click(within(legend).getByRole("button", { name: "All" }));
+    expect(screen.getByRole("img", { name: "Daily token usage by source" }))
+      .toBeInTheDocument();
+  });
+
   it("marks the current bucket in progress and retains partial-source styling", () => {
     const { container } = renderApp("weekly");
 

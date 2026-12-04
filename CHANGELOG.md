@@ -1,5 +1,9 @@
 # Change Log
 
+## 0.8.9
+
+- Let users select one source in Usage Over Time to rescale its chart independently, so small Ollama usage remains visible beside much larger Codex and Claude histories.
+
 ## 0.8.8
 
 - Show new contributors with incomplete current usage as a measured minimum in Top increases when the previous period has exactly zero usage. Keep other incomplete comparisons omitted.

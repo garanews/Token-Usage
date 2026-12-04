@@ -44,6 +44,7 @@ If an imported session has no project (or the wrong one), set `tokenUsage.projec
 
 - Review **Today**, **Last 7 Days**, and **All Time** token summaries.
 - Switch one Usage Over Time chart between **Daily**, **Weekly**, and **Monthly** calendar periods.
+- Select a source in the chart legend to view it on its own linear scale when larger sources hide its bars; select **All** to restore the combined chart.
 - Daily, Weekly, and Monthly calendar periods use your local time.
 - Include the current calendar period, visually marked **In progress**.
 - Set optional Daily, Monday-Sunday Weekly, and calendar-month token budgets.
