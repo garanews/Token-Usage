@@ -11,6 +11,7 @@ interface OllamaRecord {
   endpoint?: unknown;
   client?: unknown;
   project?: unknown;
+  prompt?: unknown;
   prompt_eval_count?: unknown;
   eval_count?: unknown;
   prompt_eval_duration?: unknown;
@@ -35,7 +36,7 @@ export function parseOllamaRecord(value: unknown, sourcePath: string): ParsedSes
   const host = typeof row.host === "string" && row.host ? row.host : "default";
   const client = typeof row.client === "string" && row.client ? row.client : "Ollama client";
   const metrics: TokenMetric[] = [
-    { kind: "typed_input", value: null, quality: "unavailable", basis: "Proxy does not retain prompts" },
+    { kind: "typed_input", value: null, quality: "unavailable", basis: "Not reported by proxy" },
     exactCount("request_input", row.prompt_eval_count),
     { kind: "cached_input", value: null, quality: "unavailable", basis: "Not logged by proxy" },
     exactCount("output", row.eval_count),
@@ -53,7 +54,7 @@ export function parseOllamaRecord(value: unknown, sourcePath: string): ParsedSes
     model: row.model,
     provider: `ollama:${host}`,
     project,
-    prompt: "",
+    prompt: typeof row.prompt === "string" ? row.prompt : "",
     response: "",
     toolEventCount: 0,
     metrics,

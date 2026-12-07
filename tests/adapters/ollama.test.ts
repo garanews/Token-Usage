@@ -55,4 +55,21 @@ describe("OllamaAdapter", () => {
       expect.objectContaining({ kind: "total", value: null, quality: "unavailable" })
     ]));
   });
+
+  it("imports saved prompt text while keeping older count-only records usable", async () => {
+    const root = await mkdtemp(join(tmpdir(), "ollama-adapter-test-"));
+    const sessions = join(root, "sessions");
+    await mkdir(sessions);
+    const base = {
+      schema: 1, timestamp: "2026-12-03T11:00:00Z", model: "qwen:7b",
+      prompt_eval_count: 12, eval_count: 4
+    };
+    await writeFile(join(sessions, "day.jsonl"), [
+      { ...base, id: "with-prompt", prompt: "Ciao Ollama" },
+      { ...base, id: "count-only" }
+    ].map((row) => JSON.stringify(row)).join("\n"));
+    const result = await new OllamaAdapter(root).scan();
+    expect(result.turns.map((turn) => turn.prompt)).toEqual(["Ciao Ollama", ""]);
+    expect(result.turns.map((turn) => turn.metrics.find((metric) => metric.kind === "total")?.value)).toEqual([16, 16]);
+  });
 });

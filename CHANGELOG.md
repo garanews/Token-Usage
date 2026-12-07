@@ -1,5 +1,9 @@
 # Change Log
 
+## 0.8.10
+
+- Add opt-in Ollama prompt capture to the local proxy and display newly captured prompts in the turn list. Existing count-only logs remain supported.
+
 ## 0.8.9
 
 - Let users select one source in Usage Over Time to rescale its chart independently, so small Ollama usage remains visible beside much larger Codex and Claude histories.

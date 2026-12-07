@@ -46,6 +46,34 @@ def usage_from_event(event):
     return None
 
 
+def prompt_text(endpoint, request):
+    """Return the latest user text, excluding system, tool, and image content."""
+    if endpoint in {"/api/generate", "/v1/completions"}:
+        value = request.get("prompt")
+        if isinstance(value, str):
+            return value
+        if isinstance(value, list) and all(isinstance(item, str) for item in value):
+            return "\n".join(value)
+        return ""
+    messages = request.get("messages")
+    if not isinstance(messages, list):
+        return ""
+    for message in reversed(messages):
+        if not isinstance(message, dict) or message.get("role") != "user":
+            continue
+        content = message.get("content")
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            parts = []
+            for part in content:
+                if isinstance(part, dict) and part.get("type") == "text" and isinstance(part.get("text"), str):
+                    parts.append(part["text"])
+            return "\n".join(parts)
+        return ""
+    return ""
+
+
 class UsageReader:
     def __init__(self):
         self.pending = b""
@@ -95,7 +123,7 @@ def append_record(root, record):
                 output.write(payload)
 
 
-def make_handler(upstreams, default, log_root):
+def make_handler(upstreams, default, log_root, log_prompts=False):
     class ProxyHandler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.0"
 
@@ -190,6 +218,10 @@ def make_handler(upstreams, default, log_root):
                             "prompt_eval_duration": prompt_duration,
                             "eval_duration": eval_duration,
                         }
+                        if log_prompts:
+                            captured = prompt_text(endpoint, request_data)
+                            if captured:
+                                record["prompt"] = captured
                         try:
                             append_record(log_root, record)
                         except OSError as error:
@@ -212,6 +244,7 @@ def main():
     parser.add_argument("--upstream", action="append", required=True, metavar="NAME=URL")
     parser.add_argument("--default", help="Default upstream name (first configured if omitted)")
     parser.add_argument("--log-root", type=Path, default=Path.home() / ".ollama-usage")
+    parser.add_argument("--log-prompts", action="store_true", help="Save user prompt text in local usage logs")
     args = parser.parse_args()
     upstreams = {}
     for entry in args.upstream:
@@ -226,7 +259,7 @@ def main():
     host, sep, port = args.listen.rpartition(":")
     if not sep or not host:
         parser.error("--listen must be HOST:PORT")
-    server = ThreadingHTTPServer((host, int(port)), make_handler(upstreams, default, args.log_root))
+    server = ThreadingHTTPServer((host, int(port)), make_handler(upstreams, default, args.log_root, args.log_prompts))
     print(f"Ollama usage proxy listening at http://{args.listen}; upstreams: {', '.join(upstreams)}", flush=True)
     try:
         server.serve_forever()

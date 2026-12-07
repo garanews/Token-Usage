@@ -54,7 +54,7 @@ class ProxyIntegrationTest(unittest.TestCase):
         url = f"http://127.0.0.1:{self.upstream.server_port}"
         self.server = ThreadingHTTPServer(
             ("127.0.0.1", 0),
-            proxy.make_handler({"workstation": proxy.urlsplit(url)}, "workstation", Path(self.temp.name)),
+            proxy.make_handler({"workstation": proxy.urlsplit(url)}, "workstation", Path(self.temp.name), True),
         )
         self.threads = [
             threading.Thread(target=server.serve_forever, daemon=True)
@@ -70,8 +70,8 @@ class ProxyIntegrationTest(unittest.TestCase):
             server.server_close()
         self.temp.cleanup()
 
-    def request(self, path, body):
-        connection = HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+    def request(self, path, body, port=None):
+        connection = HTTPConnection("127.0.0.1", port or self.server.server_port, timeout=5)
         connection.request("POST", path, json.dumps(body), {
             "Content-Type": "application/json",
             "X-Ollama-Client": "analysis.py",
@@ -95,21 +95,63 @@ class ProxyIntegrationTest(unittest.TestCase):
         self.assertEqual((record["prompt_eval_count"], record["eval_count"]), (12, 4))
         self.assertEqual(record["host"], "workstation")
         self.assertEqual(record["client"], "analysis.py")
-        self.assertNotIn("secret", json.dumps(record))
+        self.assertEqual(record["prompt"], "secret")
 
     def test_openai_stream_requests_usage_and_logs_final_chunk(self):
-        data = self.request("/v1/chat/completions", {"model": "gemma:3b", "stream": True})
+        data = self.request("/v1/chat/completions", {
+            "model": "gemma:3b", "stream": True,
+            "messages": [
+                {"role": "system", "content": "private instructions"},
+                {"role": "user", "content": "old prompt"},
+                {"role": "assistant", "content": "old answer"},
+                {"role": "user", "content": [
+                    {"type": "text", "text": "latest prompt"},
+                    {"type": "image_url", "image_url": {"url": "private image"}},
+                ]},
+            ],
+        })
         self.assertIn(b"data: [DONE]", data)
         self.assertTrue(Upstream.received[0][1]["stream_options"]["include_usage"])
         record = self.records()[0]
         self.assertEqual((record["prompt_eval_count"], record["eval_count"]), (8, 3))
         self.assertEqual(record["model"], "gemma:3b")
+        self.assertEqual(record["prompt"], "latest prompt")
+        self.assertNotIn("private instructions", json.dumps(record))
+        self.assertNotIn("private image", json.dumps(record))
 
     def test_native_nonstream_response_is_logged(self):
         data = self.request("/api/generate", {"model": "qwen:7b", "prompt": "secret", "stream": False})
         self.assertEqual(json.loads(data)["response"], "hi")
         record = self.records()[0]
         self.assertEqual((record["prompt_eval_count"], record["eval_count"]), (12, 4))
+
+    def test_chat_and_completion_prompt_text(self):
+        self.request("/api/chat", {"model": "qwen:7b", "stream": False,
+                                   "messages": [{"role": "user", "content": "native chat"}]})
+        self.request("/v1/completions", {"model": "gemma:3b", "stream": True,
+                                         "prompt": "openai completion"})
+        self.assertEqual([row["prompt"] for row in self.records()],
+                         ["native chat", "openai completion"])
+
+    def test_prompt_logging_is_opt_in(self):
+        with tempfile.TemporaryDirectory() as disabled_log:
+            url = f"http://127.0.0.1:{self.upstream.server_port}"
+            server = ThreadingHTTPServer(
+                ("127.0.0.1", 0),
+                proxy.make_handler({"workstation": proxy.urlsplit(url)},
+                                   "workstation", Path(disabled_log)),
+            )
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                self.request("/api/generate", {"model": "qwen:7b", "prompt": "secret",
+                                               "stream": False}, server.server_port)
+                files = list((Path(disabled_log) / "sessions").glob("*.jsonl"))
+                self.assertEqual(len(files), 1)
+                self.assertNotIn("prompt", json.loads(files[0].read_text()))
+            finally:
+                server.shutdown()
+                server.server_close()
 
     def test_usage_log_falls_back_when_daily_file_is_locked(self):
         record = {
