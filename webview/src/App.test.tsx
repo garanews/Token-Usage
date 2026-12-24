@@ -501,6 +501,27 @@ describe("App", () => {
       .toBeInTheDocument();
   });
 
+  it("filters turns by machine and shows central history errors", () => {
+    renderApp("daily", {
+      ...snapshot,
+      central: { state: "error", detail: "connection refused" },
+      turns: snapshot.turns.map((turn, index) => ({
+        ...turn, machine: index === 0 ? "laptop" : "workstation"
+      }))
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("Central history error: connection refused");
+    fireEvent.change(screen.getByLabelText("Machine"), { target: { value: "laptop" } });
+    const table = screen.getByRole("table", { name: "Token usage by turn" });
+    expect(within(table).getAllByRole("row")).toHaveLength(2);
+    expect(within(table).getByText("Refactor the authentication parser")).toBeInTheDocument();
+  });
+
+  it("hides the machine filter and status when central history is off", () => {
+    renderApp();
+    expect(screen.queryByLabelText("Machine")).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
   it("switches bars, axis, tooltip, and accessible name to usage without cache", () => {
     const { container } = renderApp();
     const currentColumn = () => container.querySelector<HTMLElement>(".chart-column.in-progress")!;

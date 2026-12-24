@@ -1,4 +1,4 @@
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import * as vscode from "vscode";
 import { LocalAntigravityBridge } from "./adapters/antigravity-bridge.js";
@@ -9,6 +9,8 @@ import { CodexAdapter } from "./adapters/codex-source.js";
 import { OpenCodeAdapter } from "./adapters/opencode-source.js";
 import { OllamaAdapter } from "./adapters/ollama-source.js";
 import { resolveSourcePaths } from "./adapters/paths.js";
+import { CentralSync, type CentralSettings } from "./central/central-sync.js";
+import { mergeTurns } from "./central/central-turns.js";
 import type { Source, SourceAdapter } from "./domain/types.js";
 import { SOURCES } from "./shared/dashboard.js";
 import type {
@@ -45,6 +47,31 @@ function formatStatusTokens(value: number): string {
     return `${(value / 1_000).toFixed(1)}K`;
   }
   return String(value);
+}
+
+const CENTRAL_PASSWORD_KEY = "tokenUsage.central.password";
+
+function centralMachineName(): string {
+  return vscode.workspace.getConfiguration("tokenUsage").get<string>("central.machineName", "").trim()
+    || hostname();
+}
+
+async function centralSettings(secrets: vscode.SecretStorage): Promise<CentralSettings | null> {
+  const current = vscode.workspace.getConfiguration("tokenUsage.central");
+  if (!current.get<boolean>("enabled", false)) return null;
+  const host = current.get<string>("host", "").trim();
+  if (!host) throw new Error("Set tokenUsage.central.host to use central history");
+  const password = await secrets.get(CENTRAL_PASSWORD_KEY);
+  if (!password) throw new Error("Run Token Usage: Set Central Database Password");
+  return {
+    host,
+    port: current.get<number>("port", 5432),
+    database: current.get<string>("database", "token_usage"),
+    user: current.get<string>("user", "token_usage_plugin"),
+    password,
+    machine: centralMachineName(),
+    archiveTranscripts: current.get<boolean>("archiveTranscripts", false)
+  };
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
@@ -108,17 +135,44 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   let refreshPromise: Promise<void> | null = null;
   let provider: DashboardWebviewProvider;
 
+  const central = new CentralSync({
+    settings: () => centralSettings(context.secrets),
+    localTurns: async () => {
+      const active = new Set(enabledSources());
+      return (await store.getTurns()).filter((turn) => active.has(turn.source));
+    },
+    roots: () => {
+      const active = new Set(enabledSources());
+      return {
+        ...(active.has("claude") ? { claude: claudeRoot } : {}),
+        ...(active.has("codex") ? { codex: codexRoot } : {}),
+        ...(active.has("ollama") ? { ollama: ollamaRoot } : {}),
+        ...(active.has("antigravity") || active.has("antigravity-cli")
+          ? { gemini: join(homedir(), ".gemini") }
+          : {})
+      };
+    },
+    changed: () => publications.publishSnapshot(),
+    log: (message) => output.appendLine(`[${new Date().toISOString()}] ${message}`)
+  });
+
   const buildSnapshotFromStore = async (budgets: UsageBudgets): Promise<DashboardSnapshot> => {
     const activeSources = enabledSources();
     const active = new Set(activeSources);
+    const localTurns = (await store.getTurns()).filter((turn) => active.has(turn.source));
+    const turns = central.status
+      ? mergeTurns(localTurns, central.turns, centralMachineName())
+      : localTurns;
+    const centralSources = new Set(central.turns.map((turn) => turn.source));
     return {
       ...buildDashboardSnapshot(
-        (await store.getTurns()).filter((turn) => active.has(turn.source)),
+        turns,
         (await store.getHealth()).filter((health) => active.has(health.source)),
         new Date(),
         budgets
       ),
-      enabledSources: activeSources
+      enabledSources: SOURCES.filter((source) => active.has(source) || centralSources.has(source)),
+      ...(central.status ? { central: central.status } : {})
     };
   };
 
@@ -184,6 +238,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           }
         }
         await publishSnapshot();
+        // Not awaited: the first upload can take minutes and must not block the dashboard.
+        void central.run();
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         output.appendLine(`[${new Date().toISOString()}] Import failed: ${message}`);
@@ -239,6 +295,22 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       await publishSnapshot();
     }),
     vscode.commands.registerCommand("tokenUsage.refresh", refresh),
+    vscode.commands.registerCommand("tokenUsage.setCentralPassword", async () => {
+      const password = await vscode.window.showInputBox({
+        title: "Token Usage: Central Database Password",
+        prompt: "Stored in VS Code secret storage. Leave empty to forget it.",
+        password: true,
+        ignoreFocusOut: true
+      });
+      if (password === undefined) return;
+      if (password) {
+        await context.secrets.store(CENTRAL_PASSWORD_KEY, password);
+        await central.run();
+      } else {
+        await context.secrets.delete(CENTRAL_PASSWORD_KEY);
+      }
+    }),
+    central,
     vscode.commands.registerCommand("tokenUsage.rebuildIndex", async () => {
       const answer = await vscode.window.showWarningMessage(
         "Rebuild the local Token Usage index from source history?",
@@ -263,7 +335,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
     vscode.commands.registerCommand("tokenUsage.deleteAllData", async () => {
       const answer = await vscode.window.showWarningMessage(
-        "Permanently delete the Token Usage Tracker database? Source-tool history is not changed.",
+        "Permanently delete the local Token Usage Tracker database? Source-tool history and central history are not changed.",
         { modal: true },
         "Delete Tracker Data"
       );
@@ -280,6 +352,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         "tokenUsage.budgets.monthly"
       ].some((key) => event.affectsConfiguration(key));
       if (budgetChanged) void publications.onBudgetConfigurationChanged();
+      if (event.affectsConfiguration("tokenUsage.central")) void central.run();
       const sourceChanged = SOURCES.some((source) =>
         event.affectsConfiguration(`tokenUsage.sources.${sourceSetting(source)}.enabled`)
       );
@@ -312,6 +385,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   if (backgroundRefreshEnabled) {
     void refresh();
   } else {
+    void central.run();
     output.appendLine(
       "Background imports are disabled to conserve battery. Use Refresh Now to import source history."
     );

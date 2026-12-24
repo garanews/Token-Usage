@@ -1,8 +1,8 @@
 {
   "name": "token-usage-tracker",
   "displayName": "Token Usage Tracker",
-  "description": "Private, local token usage tracking for Codex, Claude Code, OpenCode, Antigravity, and proxied Ollama calls.",
-  "version": "0.8.12",
+  "description": "Private token usage tracking for Codex, Claude Code, OpenCode, Antigravity, and proxied local LLM calls, with optional central history in your own PostgreSQL.",
+  "version": "0.9.0",
   "publisher": "hadii",
   "icon": "media/icon.png",
   "license": "MIT",
@@ -13,6 +13,9 @@
   "engines": {
     "vscode": "^1.90.0"
   },
+  "extensionKind": [
+    "workspace"
+  ],
   "categories": [
     "Other",
     "Visualization"
@@ -34,7 +37,8 @@
     "onCommand:tokenUsage.refresh",
     "onCommand:tokenUsage.rebuildIndex",
     "onCommand:tokenUsage.showDiagnostics",
-    "onCommand:tokenUsage.deleteAllData"
+    "onCommand:tokenUsage.deleteAllData",
+    "onCommand:tokenUsage.setCentralPassword"
   ],
   "main": "./dist/extension.cjs",
   "contributes": {
@@ -78,6 +82,10 @@
       {
         "command": "tokenUsage.deleteAllData",
         "title": "Token Usage: Delete All Tracker Data"
+      },
+      {
+        "command": "tokenUsage.setCentralPassword",
+        "title": "Token Usage: Set Central Database Password"
       }
     ],
     "menus": {
@@ -208,6 +216,44 @@
           ],
           "default": "full",
           "description": "Whether future imports retain prompt and visible response text."
+        },
+        "tokenUsage.central.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Send this machine's usage history to your own PostgreSQL database and show the history of all machines."
+        },
+        "tokenUsage.central.host": {
+          "type": "string",
+          "default": "",
+          "description": "PostgreSQL host for central history."
+        },
+        "tokenUsage.central.port": {
+          "type": "number",
+          "default": 5432,
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "PostgreSQL port for central history."
+        },
+        "tokenUsage.central.database": {
+          "type": "string",
+          "default": "token_usage",
+          "description": "PostgreSQL database for central history."
+        },
+        "tokenUsage.central.user": {
+          "type": "string",
+          "default": "token_usage_plugin",
+          "description": "PostgreSQL user for central history. Set the password with Token Usage: Set Central Database Password."
+        },
+        "tokenUsage.central.machineName": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Name shown for this machine in central history (default: host name)."
+        },
+        "tokenUsage.central.archiveTranscripts": {
+          "type": "boolean",
+          "default": false,
+          "description": "Also copy every original JSONL history line to the central database. This includes prompts, responses, code, and command output, which may contain secrets."
         }
       }
     }
@@ -226,6 +272,7 @@
   "dependencies": {
     "js-tiktoken": "^1.0.21",
     "lucide-react": "^0.468.0",
+    "pg": "^8.23.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "sql.js": "^1.13.0"
@@ -234,6 +281,7 @@
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.3.0",
     "@types/node": "^22.15.30",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
     "@types/sql.js": "^1.4.9",

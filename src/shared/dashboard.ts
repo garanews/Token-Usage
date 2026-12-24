@@ -135,9 +135,15 @@ export interface TrendPoint {
   partialSources?: Source[];
 }
 
+export interface CentralStatus {
+  state: "syncing" | "synced" | "error";
+  detail: string;
+}
+
 export interface DashboardSnapshot {
   generatedAt: string;
   enabledSources?: Source[];
+  central?: CentralStatus;
   summaries: {
     today: UsageSummary;
     sevenDays: UsageSummary;

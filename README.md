@@ -9,7 +9,7 @@ Token Usage Tracker is a private, local-first VS Code-compatible extension for u
 - Antigravity CLI
 - Antigravity IDE
 
-It imports persisted local histories into a local SQLite index, then presents summaries, calendar trends, budgets, period comparisons, contributors, unusually heavy turns, import health, and per-turn details in one dashboard. The extension keeps usage data local. The optional Ollama proxy forwards requests to the Ollama servers you configure.
+It imports persisted local histories into a local SQLite index, then presents summaries, calendar trends, budgets, period comparisons, contributors, unusually heavy turns, import health, and per-turn details in one dashboard. The extension keeps usage data local unless you turn on [central history](#central-history-optional), which sends it to your own PostgreSQL server. The optional Ollama proxy forwards requests to the Ollama servers you configure.
 
 ## Ollama proxy (fork feature)
 
@@ -43,6 +43,38 @@ When an OpenAI-compatible upstream reports `usage.prompt_tokens_details.cached_t
 Prompt capture is optional. Start the proxy with `--log-prompts` (or add it to your local `start-ollama-proxy.cmd`) to save the last user message for chat calls and the prompt text for generate/completion calls. Text from system messages, images, and responses is not saved. Existing count-only records cannot be reconstructed. Prompt text is stored in the proxy's local JSONL files; `tokenUsage.promptRetention` controls the extension's imported index separately and does not erase those files. Remove `--log-prompts` to stop saving future prompts.
 
 If an imported session has no project (or the wrong one), set `tokenUsage.projectOverrides` in VS Code settings. Use a key in the form `source:session-id`, for example `"antigravity:session-uuid": "/path/to/project"`, then run **Token Usage: Refresh Now**. Overrides are applied during import and do not modify the source application's database.
+
+To start the proxy when you sign in to Windows, run this once. It needs no administrator rights, adds upstreams to those in your `start-ollama-proxy.cmd`, and is undone with `-Remove`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -Command ".\scripts\install-proxy-autostart.ps1 -Upstream 'gpu=http://YOUR-WORKSTATION:8085','local=http://127.0.0.1:11434'"
+```
+
+Clients choose an upstream with the `X-Ollama-Upstream` header; without it, the launcher's default is used.
+
+## Central history (optional)
+
+The extension runs where your code runs. In a Remote SSH window it runs on the remote host and sees that host's histories, so counts are normally separate per machine. With central history on, each machine appends to one PostgreSQL database and every dashboard shows the combined turns.
+
+1. As a PostgreSQL administrator, create a database and run [`sql/central-history.sql`](sql/central-history.sql) in it, then set a password with `\password token_usage_plugin`. The script is safe to rerun and extends an existing `token_usage.turn_counts` table without losing rows.
+2. Install the extension on every machine. For Remote SSH, install it in the remote window too.
+3. In your user settings, set `tokenUsage.central.enabled`, `tokenUsage.central.host`, and `tokenUsage.central.port`. Turn on `tokenUsage.backgroundRefresh.enabled` to collect without pressing Refresh.
+4. Run **Token Usage: Set Central Database Password**. The password is kept in VS Code secret storage, never in settings.
+
+A machine that cannot reach the database directly, such as a public server, can use an SSH tunnel instead of exposing PostgreSQL. Add `RemoteForward 127.0.0.1:5433 DATABASE-HOST:5432` to its entry in your SSH config, then set host `127.0.0.1` and port `5433` in that machine's Remote settings.
+
+| Table or view | Contents |
+| --- | --- |
+| `turn_counts` | One row per turn: machine, model, project, prompt and response (subject to `tokenUsage.promptRetention`), and token metrics |
+| `usage_events` | One row per model call with every usage field the tool reported |
+| `raw_files`, `raw_lines` | Collection progress and, with `tokenUsage.central.archiveTranscripts`, every original JSONL line |
+| `turn_metrics`, `daily_usage` | Ready-made views for statistics, including usage without cache |
+
+- Central rows are only added or updated. Deleting local history or tracker data does not remove them, and the extension's database user cannot delete.
+- Archived transcripts contain prompts, responses, code, and command output, which can include secrets. Protect the database and its backups accordingly.
+- The connection is not encrypted by the extension. Use a trusted network or an SSH tunnel.
+- Antigravity SQLite databases and OpenCode data are stored as turns, not as original files. Gemini CLI transcripts are archived but have no token counts to show.
+- Collection happens while VS Code is open on a machine and catches up at the next refresh.
 
 ## Dashboard
 
@@ -85,7 +117,7 @@ Version 0.8.2 does not add cost tracking, notifications, arbitrary date ranges, 
 ## Privacy
 
 - All indexed data stays in `~/.token-usage-tracker/usage.sqlite` by default.
-- The extension has no telemetry, cloud synchronization, or external network requests.
+- The extension has no telemetry or cloud synchronization. Its only external connection is the optional central history database you configure.
 - The optional Ollama proxy makes only the upstream requests configured when you start it. It keeps usage logs on the local computer.
 - Source histories are read-only.
 - Authentication files are never read.

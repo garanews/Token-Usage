@@ -1,5 +1,12 @@
 # Change Log
 
+## 0.9.0
+
+- Add optional central history: every machine where the extension runs can append its turns to your own PostgreSQL database, and the dashboard shows all machines together with a Machine filter. Off by default.
+- Collect the usage fields each tool reports per model call, including cache writes, service tier, effort, and Codex rate limits, for SQL analysis.
+- Optionally archive every original JSONL history line in the same database. Off by default because transcripts can contain secrets.
+- Add `scripts/install-proxy-autostart.ps1` to start the local proxy at Windows sign-in.
+
 ## 0.8.12
 
 - Add a **Total / Without cache** selector to Usage Over Time. Without cache shows request input minus cached input plus output; Total stays the default. Turns whose cached input is unknown or inconsistent count only their output, and their period is marked as a lower bound. Budgets, forecasts, insights, comparisons, and summaries still use totals.

@@ -51,6 +51,8 @@ export interface NormalizedTurn {
   toolEventCount: number;
   metrics: TokenMetric[];
   fingerprint: string;
+  /** Set only when central history is on. */
+  machine?: string;
 }
 
 export interface SourceAvailability {

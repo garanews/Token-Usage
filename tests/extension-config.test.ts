@@ -67,6 +67,20 @@ describe("extension background-import defaults", () => {
     });
   });
 
+  it("keeps central history and transcript archiving off by default without a password setting", async () => {
+    const manifest = JSON.parse(await readFile("package.json", "utf8")) as {
+      extensionKind: string[];
+      contributes: { configuration: { properties: Record<string, { default: unknown }> } };
+    };
+    const properties = manifest.contributes.configuration.properties;
+
+    expect(manifest.extensionKind).toEqual(["workspace"]);
+    expect(properties["tokenUsage.central.enabled"].default).toBe(false);
+    expect(properties["tokenUsage.central.archiveTranscripts"].default).toBe(false);
+    expect(properties["tokenUsage.central.host"].default).toBe("");
+    expect(Object.keys(properties).some((key) => /password/iu.test(key))).toBe(false);
+  });
+
   it("does not register recursive source-history filesystem watchers", async () => {
     const source = await readFile("src/extension.ts", "utf8");
 

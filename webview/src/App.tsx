@@ -561,6 +561,12 @@ function TurnDetails({
           <dd>{turn.toolEventCount}</dd>
           <dt>Execution</dt>
           <dd>{turn.executionScope === "subagent" ? "Subagent" : "Main"}</dd>
+          {turn.machine ? (
+            <>
+              <dt>Machine</dt>
+              <dd>{turn.machine}</dd>
+            </>
+          ) : null}
           <dt>Imported source</dt>
           <dd>{SOURCE_LABELS[turn.source]}</dd>
         </dl>
@@ -612,6 +618,7 @@ export function App({
     : "all";
   const [model, setModel] = useState("all");
   const [project, setProject] = useState("all");
+  const [machine, setMachine] = useState("all");
   const [quality, setQuality] = useState("all");
   const [selectedId, setSelectedId] = useState<string | null>(snapshot.turns[0]?.id ?? null);
   const [detailsOpen, setDetailsOpen] = useState(true);
@@ -635,7 +642,8 @@ export function App({
     return {
       models: [...new Set(snapshot.turns.map((turn) => turn.model).filter(Boolean))].toSorted(),
       projects,
-      projectLabels
+      projectLabels,
+      machines: [...new Set(snapshot.turns.map((turn) => turn.machine).filter(Boolean))].toSorted()
     };
   }, [snapshot.turns]);
 
@@ -647,13 +655,14 @@ export function App({
         (effectiveSource === "all" || turn.source === effectiveSource) &&
         (model === "all" || turn.model === model) &&
         (project === "all" || turn.project === project) &&
+        (machine === "all" || turn.machine === machine) &&
         (quality === "all" || totalQuality === quality) &&
         (!needle ||
           turn.prompt.toLocaleLowerCase().includes(needle) ||
           turn.response.toLocaleLowerCase().includes(needle))
       );
     });
-  }, [deferredSearch, effectiveSource, model, project, quality, snapshot.turns]);
+  }, [deferredSearch, effectiveSource, machine, model, project, quality, snapshot.turns]);
 
   const maxPage = Math.max(0, Math.ceil(filteredTurns.length / pageSize) - 1);
   const safePage = Math.min(page, maxPage);
@@ -676,6 +685,14 @@ export function App({
           </button>
         </div>
       </header>
+
+      {snapshot.central ? (
+        <p className={`central-status central-${snapshot.central.state}`} role="status">
+          {snapshot.central.state === "error"
+            ? `Central history error: ${snapshot.central.detail}`
+            : snapshot.central.detail}
+        </p>
+      ) : null}
 
       <section className="summary-grid">
         <SummaryCard label="Today" summary={snapshot.summaries.today} accent="codex" />
@@ -741,6 +758,12 @@ export function App({
                 </option>
               ))}
             </SelectFilter>
+            {options.machines.length > 1 ? (
+              <SelectFilter label="Machine" value={machine} onChange={(value) => { setMachine(value); setPage(0); }}>
+                <option value="all">All machines</option>
+                {options.machines.map((item) => <option value={item!} key={item}>{item}</option>)}
+              </SelectFilter>
+            ) : null}
             <SelectFilter label="Quality" value={quality} onChange={(value) => { setQuality(value); setPage(0); }}>
               <option value="all">Exact + estimated + partial</option>
               <option value="exact">Exact</option>

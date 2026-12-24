@@ -7,6 +7,7 @@ docs/**
 graphify-out/**
 node_modules/**
 scripts/**
+sql/**
 src/**
 tests/**
 webview/**

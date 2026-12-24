@@ -172,6 +172,17 @@ tr:focus-visible {
   color: #e0a22c;
 }
 
+.central-status {
+  margin: 0 0 9px;
+  color: var(--vscode-descriptionForeground, #999);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.central-error {
+  color: var(--vscode-errorForeground, #f48771);
+}
+
 .analytics-grid {
   display: grid;
   grid-template-columns: minmax(0, 2.4fr) minmax(245px, 1fr);
