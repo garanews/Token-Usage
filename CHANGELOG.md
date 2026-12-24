@@ -1,5 +1,10 @@
 # Change Log
 
+## 0.9.1
+
+- Show the turns of every machine from the central database as soon as VS Code opens, then read local histories in the background and send only what is new.
+- Send turns found during a long upload right after it, instead of at the next scheduled refresh.
+
 ## 0.9.0
 
 - Add optional central history: every machine where the extension runs can append its turns to your own PostgreSQL database, and the dashboard shows all machines together with a Machine filter. Off by default.

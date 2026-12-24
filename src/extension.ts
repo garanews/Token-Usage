@@ -382,8 +382,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   );
   context.subscriptions.push(refreshScheduler);
 
+  // The database answers in about a second; reading large local histories can take minutes.
+  const shown = central.load().catch(() => undefined);
   if (backgroundRefreshEnabled) {
-    void refresh();
+    void shown.then(refresh);
   } else {
     void central.run();
     output.appendLine(

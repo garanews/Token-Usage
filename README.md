@@ -74,7 +74,8 @@ A machine that cannot reach the database directly, such as a public server, can 
 - Archived transcripts contain prompts, responses, code, and command output, which can include secrets. Protect the database and its backups accordingly.
 - The connection is not encrypted by the extension. Use a trusted network or an SSH tunnel.
 - Antigravity SQLite databases and OpenCode data are stored as turns, not as original files. Gemini CLI transcripts are archived but have no token counts to show.
-- Collection happens while VS Code is open on a machine and catches up at the next refresh.
+- The dashboard first shows what is already in the database, then reads this machine's histories in the background and sends only new or changed turns.
+- Collection happens while VS Code is open on a machine and catches up at the next refresh (`tokenUsage.refreshIntervalMinutes`, 30 by default). Turns from another machine appear after that machine has sent them and this one refreshes.
 
 ## Dashboard
 
