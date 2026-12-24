@@ -395,6 +395,47 @@ const snapshot = {
   ]
 };
 
+snapshot.uncachedTrends = Object.fromEntries(
+  Object.entries(snapshot.trends).map(([granularity, points]) => [
+    granularity,
+    points.map((point) => ({
+      ...point,
+      codex: Math.round(point.codex * 0.12),
+      claude: Math.round(point.claude * 0.08),
+      ollama: Math.round(point.ollama * 0.3),
+      antigravity: Math.round(point.antigravity * 0.1),
+      "antigravity-cli": Math.round(point["antigravity-cli"] * 0.2),
+      partialSources: ["opencode", "ollama", "antigravity"]
+    }))
+  ])
+);
+
+async function verifyMeasureSelector(page, viewportLabel) {
+  const selector = page.getByRole("group", { name: "Token measure" });
+  const segments = await selector.locator("label").evaluateAll((labels) =>
+    labels.map((label) => {
+      const bounds = label.getBoundingClientRect();
+      const text = label.querySelector("span");
+      return {
+        text: text.textContent,
+        readable: bounds.left >= 0
+          && bounds.right <= document.documentElement.clientWidth
+          && text.scrollWidth <= text.clientWidth
+          && text.getClientRects().length === 1
+          && bounds.height < 30
+      };
+    })
+  );
+  if (segments.length !== 2 || segments.some((segment) => !segment.readable)) {
+    throw new Error(`${viewportLabel}: measure selector is not readable: ${JSON.stringify(segments)}`);
+  }
+  await selector.getByText("Without cache", { exact: true }).click();
+  await page.getByRole("img", { name: "Weekly token usage without cache by source" }).waitFor();
+  await verifySourceLayout(page, `${viewportLabel} without cache`);
+  await selector.getByText("Total", { exact: true }).click();
+  await page.getByRole("img", { name: "Weekly token usage by source" }).waitFor();
+}
+
 async function verifySourceLayout(page, viewportLabel) {
   const result = await page.evaluate(() => {
     const sourceLabels = Array.from(document.querySelectorAll(".legend > button:not(:first-child)"))
@@ -427,7 +468,7 @@ async function verifySourceLayout(page, viewportLabel) {
     "Codex",
     "Claude Code",
     "OpenCode",
-    "Ollama",
+    "Local LLM",
     "Antigravity IDE",
     "Antigravity CLI"
   ];
@@ -476,12 +517,12 @@ try {
   await page.getByRole("radio", { name: "Weekly" }).check();
   await page.getByRole("img", { name: "Weekly token usage by source" }).waitFor();
   const chartLegend = page.getByRole("group", { name: "Chart legend" });
-  await chartLegend.getByRole("button", { name: "Ollama" }).click();
-  await page.getByRole("img", { name: "Weekly Ollama token usage" }).waitFor();
+  await chartLegend.getByRole("button", { name: "Local LLM" }).click();
+  await page.getByRole("img", { name: "Weekly Local LLM token usage" }).waitFor();
   const ollamaHeight = await page.locator(".chart-column.in-progress .source-ollama")
     .evaluate((element) => element.getBoundingClientRect().height);
   if (ollamaHeight < 5) {
-    throw new Error(`Ollama focus did not produce a readable bar: ${ollamaHeight}px`);
+    throw new Error(`Local LLM focus did not produce a readable bar: ${ollamaHeight}px`);
   }
   await chartLegend.getByRole("button", { name: "All" }).click();
   await page.getByRole("heading", { name: "Usage Guardrails" }).waitFor();
@@ -502,10 +543,12 @@ try {
   await budgetEditor.getByRole("button", { name: "Cancel" }).click();
   await budgetEditor.waitFor({ state: "hidden" });
   await verifySourceLayout(page, "Desktop");
+  await verifyMeasureSelector(page, "Desktop");
   await page.screenshot({ path: screenshotPath, fullPage: true });
 
   await page.setViewportSize({ width: 390, height: 844 });
   await verifySourceLayout(page, "Mobile");
+  await verifyMeasureSelector(page, "Mobile");
   await page.screenshot({ path: mobileScreenshotPath, fullPage: true });
   console.log(`Desktop visual QA passed with six sources and no clipping: ${screenshotPath}`);
   console.log(`Mobile visual QA passed with six sources and no clipping: ${mobileScreenshotPath}`);

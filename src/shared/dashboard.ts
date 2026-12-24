@@ -10,6 +10,8 @@ export interface UsageSummary {
 
 export type UsageGranularity = "daily" | "weekly" | "monthly";
 
+export type UsageMeasure = "total" | "uncached";
+
 export interface UsageBudgets {
   daily: number;
   weekly: number;
@@ -142,6 +144,7 @@ export interface DashboardSnapshot {
     allTime: UsageSummary;
   };
   trends: Record<UsageGranularity, TrendPoint[]>;
+  uncachedTrends: Record<UsageGranularity, TrendPoint[]>;
   budgets: UsageBudgets;
   forecasts: Record<UsageGranularity, UsageForecast>;
   insights: Record<UsageGranularity, PeriodInsights>;

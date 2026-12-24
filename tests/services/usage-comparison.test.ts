@@ -42,6 +42,16 @@ function turn(
 }
 
 describe("buildPeriodComparison", () => {
+  it("labels proxied usage as Local LLM while keeping its internal source key", () => {
+    const comparison = buildPeriodComparison([
+      turn("previous", new Date(2026, 6, 23, 13), 100, "exact", "ollama"),
+      turn("current", new Date(2026, 6, 24, 12), 150, "exact", "ollama")
+    ], "daily", new Date(2026, 6, 24, 14));
+
+    expect(comparison.movers.sources.increases[0])
+      .toMatchObject({ key: "ollama", label: "Local LLM" });
+  });
+
   it("compares daily usage through the same local time and excludes future turns", () => {
     const now = new Date(2026, 6, 24, 14);
     const comparison = buildPeriodComparison([

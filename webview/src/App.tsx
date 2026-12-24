@@ -24,6 +24,7 @@ import {
   type TrendPoint,
   type UsageBudgets,
   type UsageGranularity,
+  type UsageMeasure,
   type UsageSummary
 } from "../../src/shared/dashboard.js";
 import { classifyImportHealth } from "../../src/shared/import-health.js";
@@ -37,6 +38,8 @@ interface AppProps {
   onRefresh: () => void;
   usageGranularity: UsageGranularity;
   onUsageGranularityChange: (granularity: UsageGranularity) => void;
+  usageMeasure: UsageMeasure;
+  onUsageMeasureChange: (measure: UsageMeasure) => void;
   budgetSaveState: BudgetSaveState;
   budgetSaveError: string | null;
   onSaveBudgets: (budgets: UsageBudgets) => void;
@@ -47,7 +50,7 @@ const SOURCE_LABELS: Record<Source, string> = {
   codex: "Codex",
   claude: "Claude Code",
   opencode: "OpenCode",
-  ollama: "Ollama",
+  ollama: "Local LLM",
   antigravity: "Antigravity IDE",
   "antigravity-cli": "Antigravity CLI"
 };
@@ -56,6 +59,11 @@ const GRANULARITY_LABELS: Record<UsageGranularity, string> = {
   daily: "Daily",
   weekly: "Weekly",
   monthly: "Monthly"
+};
+
+const MEASURE_LABELS: Record<UsageMeasure, string> = {
+  total: "Total",
+  uncached: "Without cache"
 };
 
 const METRIC_LABELS: Record<TokenKind, string> = {
@@ -120,14 +128,18 @@ function formatFullPeriod(point: TrendPoint): string {
   return `${fullDateFormatter.format(start)}–${fullDateFormatter.format(end)}`;
 }
 
-function formatTooltip(point: TrendPoint, sources: Source[]): string {
+function formatTooltip(point: TrendPoint, sources: Source[], measure: UsageMeasure): string {
   const total = sources.reduce((sum, source) => sum + (point[source] ?? 0), 0);
+  const lowerBound = (source: Source) =>
+    measure === "uncached" && point.partialSources?.includes(source) ? "≥" : "";
   return [
     formatFullPeriod(point),
-    `Total: ${numberFormatter.format(total)}`,
+    `${MEASURE_LABELS[measure]}: ${sources.some(lowerBound) ? "≥" : ""}${numberFormatter.format(total)}`,
     ...sources.map((source) =>
       `${SOURCE_LABELS[source]}: ${
-        point[source] == null ? "Unavailable" : numberFormatter.format(point[source])
+        point[source] == null
+          ? "Unavailable"
+          : `${lowerBound(source)}${numberFormatter.format(point[source])}`
       }`
     ),
     ...(point.inProgress ? ["In progress"] : [])
@@ -246,26 +258,32 @@ function SummaryCard({
   );
 }
 
-function AggregationSelector({
+function SegmentedSelector<Value extends string>({
+  label,
+  name,
+  options,
   value,
   onChange
 }: {
-  value: UsageGranularity;
-  onChange: (granularity: UsageGranularity) => void;
+  label: string;
+  name: string;
+  options: Record<Value, string>;
+  value: Value;
+  onChange: (value: Value) => void;
 }) {
   return (
-    <fieldset className="aggregation-selector" aria-label="Usage aggregation">
-      <legend className="sr-only">Usage aggregation</legend>
-      {(Object.keys(GRANULARITY_LABELS) as UsageGranularity[]).map((granularity) => (
-        <label key={granularity}>
+    <fieldset className="aggregation-selector" aria-label={label}>
+      <legend className="sr-only">{label}</legend>
+      {(Object.keys(options) as Value[]).map((option) => (
+        <label key={option}>
           <input
             type="radio"
-            name="usage-aggregation"
-            value={granularity}
-            checked={value === granularity}
-            onChange={() => onChange(granularity)}
+            name={name}
+            value={option}
+            checked={value === option}
+            onChange={() => onChange(option)}
           />
-          <span>{GRANULARITY_LABELS[granularity]}</span>
+          <span>{options[option]}</span>
         </label>
       ))}
     </fieldset>
@@ -275,19 +293,25 @@ function AggregationSelector({
 function TrendChart({
   snapshot,
   usageGranularity,
-  onUsageGranularityChange
+  onUsageGranularityChange,
+  usageMeasure,
+  onUsageMeasureChange
 }: {
   snapshot: DashboardSnapshot;
   usageGranularity: UsageGranularity;
   onUsageGranularityChange: (granularity: UsageGranularity) => void;
+  usageMeasure: UsageMeasure;
+  onUsageMeasureChange: (measure: UsageMeasure) => void;
 }) {
   const [focusedSource, setFocusedSource] = useState<Source | null>(null);
-  const points = snapshot.trends[usageGranularity];
+  const uncached = usageMeasure === "uncached";
+  const points = (uncached ? snapshot.uncachedTrends : snapshot.trends)[usageGranularity];
   const sources = snapshot.enabledSources ?? SOURCES;
   const selectedSource = focusedSource && sources.includes(focusedSource)
     ? focusedSource
     : null;
   const visibleSources = selectedSource ? [selectedSource] : sources;
+  const measureSuffix = uncached ? " without cache" : "";
   const maximum = Math.max(
     1,
     ...points.map((point) =>
@@ -299,7 +323,20 @@ function TrendChart({
       <header className="panel-heading">
         <h2>Usage Over Time</h2>
         <div className="trend-controls">
-          <AggregationSelector value={usageGranularity} onChange={onUsageGranularityChange} />
+          <SegmentedSelector
+            label="Usage aggregation"
+            name="usage-aggregation"
+            options={GRANULARITY_LABELS}
+            value={usageGranularity}
+            onChange={onUsageGranularityChange}
+          />
+          <SegmentedSelector
+            label="Token measure"
+            name="usage-measure"
+            options={MEASURE_LABELS}
+            value={usageMeasure}
+            onChange={onUsageMeasureChange}
+          />
           <div className="legend" role="group" aria-label="Chart legend">
             <button
               type="button"
@@ -326,13 +363,14 @@ function TrendChart({
         {selectedSource
           ? `${SOURCE_LABELS[selectedSource]} shown on its own linear scale.`
           : "Select a source above to rescale smaller usage."}
+        {uncached ? " Cached input is left out; striped bars are lower bounds." : ""}
       </p>
       <div
         className="chart"
         role="img"
         aria-label={selectedSource
-          ? `${GRANULARITY_LABELS[usageGranularity]} ${SOURCE_LABELS[selectedSource]} token usage`
-          : `${GRANULARITY_LABELS[usageGranularity]} token usage by source`}
+          ? `${GRANULARITY_LABELS[usageGranularity]} ${SOURCE_LABELS[selectedSource]} token usage${measureSuffix}`
+          : `${GRANULARITY_LABELS[usageGranularity]} token usage${measureSuffix} by source`}
         style={{ "--bucket-count": points.length } as CSSProperties}
       >
         <div className="y-axis" aria-hidden="true">
@@ -351,7 +389,7 @@ function TrendChart({
             <div
               className={`chart-column ${point.inProgress ? "in-progress" : ""}`}
               key={`${usageGranularity}:${point.startDate}`}
-              title={formatTooltip(point, visibleSources)}
+              title={formatTooltip(point, visibleSources, usageMeasure)}
             >
               <div className="bar-track">
                 {visibleSources.map((source) => {
@@ -558,6 +596,8 @@ export function App({
   onRefresh,
   usageGranularity,
   onUsageGranularityChange,
+  usageMeasure,
+  onUsageMeasureChange,
   budgetSaveState,
   budgetSaveError,
   onSaveBudgets,
@@ -648,6 +688,8 @@ export function App({
           snapshot={snapshot}
           usageGranularity={usageGranularity}
           onUsageGranularityChange={onUsageGranularityChange}
+          usageMeasure={usageMeasure}
+          onUsageMeasureChange={onUsageMeasureChange}
         />
         <ImportHealth snapshot={snapshot} />
       </section>

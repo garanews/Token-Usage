@@ -1,5 +1,11 @@
 # Change Log
 
+## 0.8.12
+
+- Add a **Total / Without cache** selector to Usage Over Time. Without cache shows request input minus cached input plus output; Total stays the default. Turns whose cached input is unknown or inconsistent count only their output, and their period is marked as a lower bound. Budgets, forecasts, insights, comparisons, and summaries still use totals.
+- Treat OpenCode input as already excluding cache in that view, and mark it as a lower bound because cache writes are not imported.
+- Show the proxy source as **Local LLM** instead of Ollama in the dashboard. Settings, log folder, request headers, and existing history are unchanged.
+
 ## 0.8.11
 
 - Record cached input tokens in the local Ollama proxy when an OpenAI-compatible upstream reports them, and show them under Cached input. Totals are unchanged, and existing records remain supported with cached input unavailable.

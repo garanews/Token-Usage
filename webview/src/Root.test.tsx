@@ -62,6 +62,17 @@ const snapshot: DashboardSnapshot = {
       { startDate: "2026-07-01", endDate: "2026-07-31", inProgress: true, codex: 1_000, claude: 0, opencode: 0, antigravity: 3_000, "antigravity-cli": 7_500, partialSources: ["antigravity"] }
     ]
   },
+  uncachedTrends: {
+    daily: [
+      { startDate: "2026-07-22", endDate: "2026-07-22", inProgress: true, codex: 400, claude: 0, opencode: 0, antigravity: 40, "antigravity-cli": 50, partialSources: ["antigravity"] }
+    ],
+    weekly: [
+      { startDate: "2026-07-20", endDate: "2026-07-26", inProgress: true, codex: 400, claude: 0, opencode: 0, antigravity: 280, "antigravity-cli": 350, partialSources: ["antigravity"] }
+    ],
+    monthly: [
+      { startDate: "2026-07-01", endDate: "2026-07-31", inProgress: true, codex: 400, claude: 0, opencode: 0, antigravity: 1_200, "antigravity-cli": 1_500, partialSources: ["antigravity"] }
+    ]
+  },
   budgets: { daily: 0, weekly: 0, monthly: 0 },
   forecasts: {
     daily: {
@@ -136,6 +147,36 @@ afterEach(() => {
 });
 
 describe("Root", () => {
+  it("restores the saved measure and stores later choices with the granularity", () => {
+    const vscode = fakeVsCode({ usageGranularity: "monthly", usageMeasure: "uncached" });
+    render(<Root vscode={vscode} />);
+    deliver({ type: "snapshot", snapshot });
+
+    expect(screen.getByRole("radio", { name: "Without cache" })).toBeChecked();
+    expect(screen.getByRole("img", { name: "Monthly token usage without cache by source" }))
+      .toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("radio", { name: "Weekly" }));
+    expect(vscode.setState).toHaveBeenLastCalledWith({
+      usageGranularity: "weekly",
+      usageMeasure: "uncached"
+    });
+    fireEvent.click(screen.getByRole("radio", { name: "Total" }));
+    expect(vscode.setState).toHaveBeenLastCalledWith({
+      usageGranularity: "weekly",
+      usageMeasure: "total"
+    });
+  });
+
+  it("opens on total usage when the saved state has no measure", () => {
+    render(<Root vscode={fakeVsCode({ usageGranularity: "weekly" })} />);
+    deliver({ type: "snapshot", snapshot });
+
+    expect(screen.getByRole("radio", { name: "Weekly" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Total" })).toBeChecked();
+    expect(screen.getByRole("img", { name: "Weekly token usage by source" })).toBeInTheDocument();
+  });
+
   it("renders a non-zero Antigravity CLI segment from a delivered snapshot", () => {
     const vscode = fakeVsCode(null);
     const { container } = render(<Root vscode={vscode} />);
@@ -161,7 +202,10 @@ describe("Root", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Weekly" }));
 
     expect(vscode.setState).toHaveBeenCalledTimes(1);
-    expect(vscode.setState).toHaveBeenLastCalledWith({ usageGranularity: "weekly" });
+    expect(vscode.setState).toHaveBeenLastCalledWith({
+      usageGranularity: "weekly",
+      usageMeasure: "total"
+    });
     expect(vscode.postMessage).toHaveBeenCalledWith({ type: "ready" });
     expect(vscode.postMessage).not.toHaveBeenCalledWith({ type: "refresh" });
   });

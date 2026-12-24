@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { NormalizedTurn } from "../../src/domain/types.js";
+import type { NormalizedTurn, TokenMetric } from "../../src/domain/types.js";
 import { buildDashboardSnapshot } from "../../src/services/dashboard.js";
 
 function turn(
@@ -30,6 +30,31 @@ function turn(
         quality,
         basis: "fixture"
       }
+    ]
+  };
+}
+
+function measuredTurn(
+  id: string,
+  source: NormalizedTurn["source"],
+  requestInput: number | null,
+  cachedInput: number | null,
+  output: number | null
+): NormalizedTurn {
+  const metric = (kind: TokenMetric["kind"], value: number | null): TokenMetric => ({
+    kind,
+    value,
+    quality: value == null ? "unavailable" : "exact",
+    basis: "fixture"
+  });
+  const total = requestInput == null || output == null ? null : requestInput + output;
+  return {
+    ...turn(id, localTimestamp(2026, 6, 9, 9), source, total, total == null ? "unavailable" : "exact"),
+    metrics: [
+      metric("request_input", requestInput),
+      metric("cached_input", cachedInput),
+      metric("output", output),
+      metric("total", total)
     ]
   };
 }
@@ -149,6 +174,57 @@ describe("buildDashboardSnapshot", () => {
       partialSources: ["antigravity"]
       });
     }
+  });
+
+  it("builds usage without cache beside unchanged totals", () => {
+    const snapshot = buildDashboardSnapshot(
+      [
+        measuredTurn("codex-warm", "codex", 100, 90, 5),
+        measuredTurn("codex-cold", "codex", 50, 0, 5),
+        measuredTurn("claude", "claude", 200, 150, 20),
+        measuredTurn("local-known", "ollama", 100, 80, 10),
+        measuredTurn("local-old-record", "ollama", 1_000, null, 7)
+      ],
+      [],
+      new Date(2026, 6, 9, 12)
+    );
+
+    for (const granularity of ["daily", "weekly", "monthly"] as const) {
+      expect(snapshot.trends[granularity].at(-1)).toMatchObject({
+        codex: 160,
+        claude: 220,
+        ollama: 1_117,
+        partialSources: []
+      });
+      expect(snapshot.uncachedTrends[granularity].at(-1)).toMatchObject({
+        codex: 70,
+        claude: 70,
+        ollama: 37,
+        partialSources: ["ollama"]
+      });
+    }
+    expect(snapshot.summaries.today.total).toBe(1_497);
+    expect(snapshot.insights.daily.total).toBe(1_497);
+    expect(snapshot.comparisons.daily.current.tokens).toBe(1_497);
+  });
+
+  it("flags the period when a turn without output cannot be calculated", () => {
+    const snapshot = buildDashboardSnapshot(
+      [
+        measuredTurn("codex", "codex", 100, 90, 5),
+        measuredTurn("codex-no-output", "codex", 100, 90, null),
+        measuredTurn("claude-no-output", "claude", 100, 90, null)
+      ],
+      [],
+      new Date(2026, 6, 9, 12)
+    );
+
+    expect(snapshot.uncachedTrends.daily.at(-1)).toMatchObject({
+      codex: 15,
+      claude: null,
+      partialSources: ["codex", "claude"]
+    });
+    expect(snapshot.trends.daily.at(-1)?.partialSources).toEqual([]);
   });
 
   it("aggregates Antigravity CLI separately from Antigravity IDE", () => {

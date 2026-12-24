@@ -1,7 +1,12 @@
-import type { UsageGranularity } from "../../src/shared/dashboard.js";
+import type { UsageGranularity, UsageMeasure } from "../../src/shared/dashboard.js";
+
+export interface UsageViewState {
+  usageGranularity: UsageGranularity;
+  usageMeasure: UsageMeasure;
+}
 
 interface UsageStateWriter {
-  setState(state: { usageGranularity: UsageGranularity }): void;
+  setState(state: UsageViewState): void;
 }
 
 export function readUsageGranularity(state: unknown): UsageGranularity {
@@ -14,9 +19,13 @@ export function readUsageGranularity(state: unknown): UsageGranularity {
     : "daily";
 }
 
-export function writeUsageGranularity(
-  api: UsageStateWriter,
-  usageGranularity: UsageGranularity
-): void {
-  api.setState({ usageGranularity });
+export function readUsageMeasure(state: unknown): UsageMeasure {
+  return state && typeof state === "object" && "usageMeasure" in state
+    && state.usageMeasure === "uncached"
+    ? "uncached"
+    : "total";
+}
+
+export function writeUsageViewState(api: UsageStateWriter, state: UsageViewState): void {
+  api.setState(state);
 }

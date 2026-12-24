@@ -4,16 +4,22 @@ import type {
   ExtensionMessage,
   UsageBudgets,
   UsageGranularity,
+  UsageMeasure,
   WebviewMessage
 } from "../../src/shared/dashboard.js";
 import { App } from "./App.js";
 import type { BudgetSaveState } from "./UsageGuardrails.js";
-import { readUsageGranularity, writeUsageGranularity } from "./usage-state.js";
+import {
+  readUsageGranularity,
+  readUsageMeasure,
+  writeUsageViewState,
+  type UsageViewState
+} from "./usage-state.js";
 
 export interface VsCodeApi {
   postMessage(message: WebviewMessage): void;
   getState(): unknown;
-  setState(state: { usageGranularity: UsageGranularity }): void;
+  setState(state: UsageViewState): void;
 }
 
 interface PendingBudgetSave {
@@ -39,6 +45,9 @@ export function Root({ vscode }: { vscode: VsCodeApi | null }) {
   const budgetRequestSequence = useRef(0);
   const [usageGranularity, setUsageGranularity] = useState<UsageGranularity>(() =>
     readUsageGranularity(vscode?.getState())
+  );
+  const [usageMeasure, setUsageMeasure] = useState<UsageMeasure>(() =>
+    readUsageMeasure(vscode?.getState())
   );
 
   useEffect(() => {
@@ -86,7 +95,14 @@ export function Root({ vscode }: { vscode: VsCodeApi | null }) {
   const changeUsageGranularity = (next: UsageGranularity) => {
     setUsageGranularity(next);
     if (vscode) {
-      writeUsageGranularity(vscode, next);
+      writeUsageViewState(vscode, { usageGranularity: next, usageMeasure });
+    }
+  };
+
+  const changeUsageMeasure = (next: UsageMeasure) => {
+    setUsageMeasure(next);
+    if (vscode) {
+      writeUsageViewState(vscode, { usageGranularity, usageMeasure: next });
     }
   };
 
@@ -133,6 +149,8 @@ export function Root({ vscode }: { vscode: VsCodeApi | null }) {
       onRefresh={() => vscode?.postMessage({ type: "refresh" })}
       usageGranularity={usageGranularity}
       onUsageGranularityChange={changeUsageGranularity}
+      usageMeasure={usageMeasure}
+      onUsageMeasureChange={changeUsageMeasure}
       budgetSaveState={budgetSaveState}
       budgetSaveError={budgetSaveError}
       onSaveBudgets={saveBudgets}

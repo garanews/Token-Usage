@@ -8,7 +8,8 @@ import type {
   DashboardSnapshot,
   PeriodComparison,
   PeriodInsights,
-  UsageGranularity
+  UsageGranularity,
+  UsageMeasure
 } from "../../src/shared/dashboard.js";
 import { App } from "./App.js";
 
@@ -125,6 +126,18 @@ const snapshot: DashboardSnapshot = {
       { startDate: "2026-08-01", endDate: "2026-08-31", inProgress: true, codex: 600, claude: null, opencode: 200, antigravity: 50, "antigravity-cli": 1_800 }
     ]
   },
+  uncachedTrends: {
+    daily: [
+      { startDate: "2026-07-08", endDate: "2026-07-08", inProgress: false, codex: 80, claude: null, opencode: 100, antigravity: null, "antigravity-cli": 10, partialSources: ["opencode"] },
+      { startDate: "2026-07-09", endDate: "2026-07-09", inProgress: true, codex: 150, claude: null, opencode: 200, ollama: 40, antigravity: 20, "antigravity-cli": 30, partialSources: ["opencode", "ollama", "antigravity"] }
+    ],
+    weekly: [
+      { startDate: "2026-07-13", endDate: "2026-07-19", inProgress: true, codex: 150, claude: null, opencode: 200, antigravity: 20, "antigravity-cli": 30, partialSources: ["opencode", "antigravity"] }
+    ],
+    monthly: [
+      { startDate: "2026-08-01", endDate: "2026-08-31", inProgress: true, codex: 150, claude: null, opencode: 200, antigravity: 20, "antigravity-cli": 30, partialSources: ["opencode", "antigravity"] }
+    ]
+  },
   budgets: { daily: 100, weekly: 250, monthly: 2_000 },
   forecasts: {
     daily: {
@@ -233,6 +246,7 @@ function renderApp(
 ) {
   function Harness() {
     const [usageGranularity, setUsageGranularity] = useState(initialGranularity);
+    const [usageMeasure, setUsageMeasure] = useState<UsageMeasure>("total");
     return (
       <App
         snapshot={currentSnapshot}
@@ -240,6 +254,8 @@ function renderApp(
         onRefresh={() => undefined}
         usageGranularity={usageGranularity}
         onUsageGranularityChange={setUsageGranularity}
+        usageMeasure={usageMeasure}
+        onUsageMeasureChange={setUsageMeasure}
         budgetSaveState="idle"
         budgetSaveError={null}
         onSaveBudgets={() => undefined}
@@ -272,7 +288,11 @@ describe("App", () => {
     });
 
     const health = screen.getByRole("heading", { name: "Import Health" }).closest("section")!;
-    expect(within(health).getByText("Ollama")).toBeInTheDocument();
+    expect(within(health).getByText("Local LLM")).toBeInTheDocument();
+    expect(within(screen.getByLabelText("Source")).getByText("Local LLM")).toBeInTheDocument();
+    expect(within(screen.getByRole("table", { name: "Token usage by turn" })).getByText("Local LLM"))
+      .toBeInTheDocument();
+    expect(screen.queryByText("Ollama")).toBeNull();
     expect(within(health).queryByText("OpenCode")).toBeNull();
     expect(within(health).queryByText("Antigravity CLI")).toBeNull();
     expect(within(screen.getByLabelText("Chart legend")).queryByText("OpenCode")).toBeNull();
@@ -466,19 +486,65 @@ describe("App", () => {
     expect(tinySegment).not.toBeNull();
     expect(Number.parseFloat(tinySegment!.style.height)).toBeLessThan(1);
 
-    fireEvent.click(within(legend).getByRole("button", { name: "Ollama" }));
+    fireEvent.click(within(legend).getByRole("button", { name: "Local LLM" }));
 
-    expect(within(legend).getByRole("button", { name: "Ollama" }))
+    expect(within(legend).getByRole("button", { name: "Local LLM" }))
       .toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("img", { name: "Daily Ollama token usage" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Daily Local LLM token usage" })).toBeInTheDocument();
     expect(container.querySelector(".chart-column.in-progress .source-ollama"))
       .toHaveStyle({ height: "100%" });
     expect(container.querySelector(".chart-column.in-progress .source-codex")).toBeNull();
-    expect(screen.getByText(/Ollama shown on its own linear scale/u)).toBeInTheDocument();
+    expect(screen.getByText(/Local LLM shown on its own linear scale/u)).toBeInTheDocument();
 
     fireEvent.click(within(legend).getByRole("button", { name: "All" }));
     expect(screen.getByRole("img", { name: "Daily token usage by source" }))
       .toBeInTheDocument();
+  });
+
+  it("switches bars, axis, tooltip, and accessible name to usage without cache", () => {
+    const { container } = renderApp();
+    const currentColumn = () => container.querySelector<HTMLElement>(".chart-column.in-progress")!;
+    const axisMaximum = () => container.querySelector(".y-axis span")!.textContent;
+
+    expect(screen.getByRole("radio", { name: "Total" })).toBeChecked();
+    expect(axisMaximum()).toBe("940");
+    expect(currentColumn().title).toContain("\nTotal: 940\n");
+    expect(currentColumn().title).not.toContain("≥");
+
+    fireEvent.click(screen.getByRole("radio", { name: "Without cache" }));
+
+    expect(screen.getByRole("img", { name: "Daily token usage without cache by source" }))
+      .toBeInTheDocument();
+    expect(axisMaximum()).toBe("440");
+    expect(currentColumn().title).toBe(
+      "July 9, 2026\nWithout cache: ≥440\nCodex: 150\nClaude Code: Unavailable\nOpenCode: ≥200\nLocal LLM: ≥40\nAntigravity IDE: ≥20\nAntigravity CLI: 30\nIn progress"
+    );
+    expect(currentColumn().querySelector(".source-ollama")).toHaveClass("bar-partial");
+    expect(currentColumn().querySelector(".source-codex")).not.toHaveClass("bar-partial");
+
+    fireEvent.click(screen.getByRole("radio", { name: "Total" }));
+    expect(axisMaximum()).toBe("940");
+  });
+
+  it("keeps the focused source when the measure changes and leaves other panels on totals", () => {
+    const { container } = renderApp();
+    const guardrails = screen.getByRole("heading", { name: "Usage Guardrails" }).closest("section")!;
+    const comparisonPanel = screen.getByRole("heading", { name: "Period Comparison" }).closest("section")!;
+    const summaries = container.querySelector(".summary-grid")!;
+    const before = [guardrails, comparisonPanel, summaries].map((panel) => panel.textContent);
+    const legend = screen.getByRole("group", { name: "Chart legend" });
+
+    fireEvent.click(within(legend).getByRole("button", { name: "Codex" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Without cache" }));
+
+    expect(within(legend).getByRole("button", { name: "Codex" }))
+      .toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("img", { name: "Daily Codex token usage without cache" }))
+      .toBeInTheDocument();
+    expect(container.querySelector<HTMLElement>(".chart-column.in-progress")!.title)
+      .toBe("July 9, 2026\nWithout cache: 150\nCodex: 150\nIn progress");
+    expect([guardrails, comparisonPanel, summaries].map((panel) => panel.textContent))
+      .toEqual(before);
   });
 
   it("marks the current bucket in progress and retains partial-source styling", () => {
@@ -538,6 +604,8 @@ describe("App", () => {
           onRefresh={() => undefined}
           usageGranularity={usageGranularity}
           onUsageGranularityChange={() => undefined}
+          usageMeasure="total"
+          onUsageMeasureChange={() => undefined}
           budgetSaveState="idle"
           budgetSaveError={null}
           onSaveBudgets={() => undefined}
@@ -594,6 +662,8 @@ describe("App", () => {
         onRefresh={() => undefined}
         usageGranularity="weekly"
         onUsageGranularityChange={() => undefined}
+        usageMeasure="total"
+        onUsageMeasureChange={() => undefined}
         budgetSaveState="idle"
         budgetSaveError={null}
         onSaveBudgets={() => undefined}
@@ -603,11 +673,11 @@ describe("App", () => {
 
     expect(screen.getByText("Jul 27–Aug 2").closest(".chart-column")).toHaveAttribute(
       "title",
-      "July 27, 2026–August 2, 2026\nTotal: 350\nCodex: 200\nClaude Code: Unavailable\nOpenCode: 100\nOllama: Unavailable\nAntigravity IDE: 50\nAntigravity CLI: Unavailable"
+      "July 27, 2026–August 2, 2026\nTotal: 350\nCodex: 200\nClaude Code: Unavailable\nOpenCode: 100\nLocal LLM: Unavailable\nAntigravity IDE: 50\nAntigravity CLI: Unavailable"
     );
     expect(screen.getByText("Dec 28–Jan 3").closest(".chart-column")).toHaveAttribute(
       "title",
-      "December 28, 2026–January 3, 2027\nTotal: 850\nCodex: 600\nClaude Code: Unavailable\nOpenCode: 200\nOllama: Unavailable\nAntigravity IDE: 50\nAntigravity CLI: Unavailable"
+      "December 28, 2026–January 3, 2027\nTotal: 850\nCodex: 600\nClaude Code: Unavailable\nOpenCode: 200\nLocal LLM: Unavailable\nAntigravity IDE: 50\nAntigravity CLI: Unavailable"
     );
   });
 

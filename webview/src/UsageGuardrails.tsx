@@ -29,7 +29,7 @@ const sourceLabels = {
   codex: "Codex",
   claude: "Claude Code",
   opencode: "OpenCode",
-  ollama: "Ollama",
+  ollama: "Local LLM",
   antigravity: "Antigravity IDE",
   "antigravity-cli": "Antigravity CLI"
 };

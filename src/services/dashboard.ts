@@ -1,8 +1,10 @@
 import type {
   MeasurementQuality,
   NormalizedTurn,
-  Source
+  Source,
+  TokenMetric
 } from "../domain/types.js";
+import { calculateUncachedUsage } from "../domain/token-metrics.js";
 import type { SourceHealth } from "../storage/tracker-store.js";
 import {
   SOURCES,
@@ -43,7 +45,17 @@ function totalMetric(turn: NormalizedTurn) {
   return turn.metrics.find((metric) => metric.kind === "total");
 }
 
-function buildTrend(turns: NormalizedTurn[], periods: CalendarPeriod[]): TrendPoint[] {
+type TurnUsage = Pick<TokenMetric, "value" | "quality">;
+
+function uncachedUsage(turn: NormalizedTurn): TurnUsage {
+  return calculateUncachedUsage(turn.source, turn.metrics);
+}
+
+function buildTrend(
+  turns: NormalizedTurn[],
+  periods: CalendarPeriod[],
+  usageOf: (turn: NormalizedTurn) => TurnUsage | undefined
+): TrendPoint[] {
   const values = periods.map(() => emptySources());
 
   for (const turn of turns) {
@@ -51,15 +63,18 @@ function buildTrend(turns: NormalizedTurn[], periods: CalendarPeriod[]): TrendPo
     const bucketIndex = periods.findIndex(
       ({ start, nextStart }) => timestamp >= start.valueOf() && timestamp < nextStart.valueOf()
     );
-    const metric = totalMetric(turn);
-    if (bucketIndex < 0 || metric?.value == null) {
+    const usage = usageOf(turn);
+    if (bucketIndex < 0 || !usage) {
       continue;
     }
 
     const source = values[bucketIndex][turn.source];
-    source.value += metric.value;
+    source.qualities.add(usage.quality);
+    if (usage.value == null) {
+      continue;
+    }
+    source.value += usage.value;
     source.seen = true;
-    source.qualities.add(metric.quality);
   }
 
   return periods.map(({ startDate, endDate }, index) => {
@@ -116,11 +131,11 @@ export function buildDashboardSnapshot(
 ): DashboardSnapshot {
   const today = startOfLocalDay(now);
   const week = addLocalDays(today, -6);
-  const trends = {
-    daily: buildTrend(turns, calendarPeriods("daily", 14, now)),
-    weekly: buildTrend(turns, calendarPeriods("weekly", 12, now)),
-    monthly: buildTrend(turns, calendarPeriods("monthly", 12, now))
-  };
+  const buildTrends = (usageOf: (turn: NormalizedTurn) => TurnUsage | undefined) => ({
+    daily: buildTrend(turns, calendarPeriods("daily", 14, now), usageOf),
+    weekly: buildTrend(turns, calendarPeriods("weekly", 12, now), usageOf),
+    monthly: buildTrend(turns, calendarPeriods("monthly", 12, now), usageOf)
+  });
 
   return {
     generatedAt: now.toISOString(),
@@ -129,7 +144,8 @@ export function buildDashboardSnapshot(
       sevenDays: summarize(turns, week.valueOf()),
       allTime: summarize(turns, Number.NEGATIVE_INFINITY)
     },
-    trends,
+    trends: buildTrends(totalMetric),
+    uncachedTrends: buildTrends(uncachedUsage),
     budgets,
     forecasts: buildUsageForecasts(turns, budgets, now),
     insights: buildUsageInsights(turns, now),

@@ -59,6 +59,14 @@ it("ranks three contributors with unknown grouping, shares, and partial flags", 
   expect(insights.contributors.projects.find((item) => item.label === "app")?.fullLabel).toBe("/work/app");
 });
 
+it("labels proxied usage as Local LLM while keeping its internal source key", () => {
+  const insights = buildUsageInsights([
+    turn("local", new Date(2026, 6, 22, 9), "ollama", "mistral-5-nano", "/work/app", 100, "exact")
+  ], new Date(2026, 6, 22, 12)).daily;
+
+  expect(insights.contributors.sources[0]).toMatchObject({ key: "ollama", label: "Local LLM" });
+});
+
 it("labels Claude Code as a source contributor", () => {
   const insights = buildUsageInsights([
     turn(

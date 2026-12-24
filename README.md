@@ -5,7 +5,7 @@ Token Usage Tracker is a private, local-first VS Code-compatible extension for u
 - Codex CLI
 - Claude Code CLI
 - OpenCode CLI
-- Ollama through the optional local usage proxy
+- Ollama and other OpenAI-compatible local engines through the optional local usage proxy (shown as **Local LLM**)
 - Antigravity CLI
 - Antigravity IDE
 
@@ -36,7 +36,7 @@ response.raise_for_status()
 
 The proxy handles native `/api/chat` and `/api/generate` responses and OpenAI-compatible `/v1/chat/completions` and `/v1/completions`, including streaming. For OpenAI-compatible streaming it requests the final usage chunk from Ollama. Other API paths are forwarded but do not produce usage records. The proxy logs only completed successful calls with reported usage; interrupted calls and upstream errors are not counted. Direct calls to Ollama that bypass the proxy cannot be counted.
 
-Records are saved under `~/.ollama-usage/sessions/YYYY-MM-DD.jsonl` by default. In VS Code settings, enable `tokenUsage.sources.ollama.enabled` and run **Token Usage: Refresh Now**. Set `tokenUsage.paths.ollama` if you start the proxy with a custom `--log-root`. The dashboard groups exact input/output counts by model and shows the upstream name next to each Ollama turn.
+Records are saved under `~/.ollama-usage/sessions/YYYY-MM-DD.jsonl` by default. In VS Code settings, enable `tokenUsage.sources.ollama.enabled` and run **Token Usage: Refresh Now**. Set `tokenUsage.paths.ollama` if you start the proxy with a custom `--log-root`. The dashboard groups exact input/output counts by model and shows the upstream name next to each turn. The dashboard calls this source **Local LLM**, because the proxy also works with engines other than Ollama; setting names, the log folder, and `X-Ollama-*` headers keep the original name.
 
 When an OpenAI-compatible upstream reports `usage.prompt_tokens_details.cached_tokens`, the proxy also saves it as `cached_input_count` and the dashboard shows it under **Cached input**. It is part of the request input, so totals do not change; newly processed input is request input minus cached input. Upstreams that do not report it, and records saved before 0.8.11, stay unavailable.
 
@@ -49,6 +49,7 @@ If an imported session has no project (or the wrong one), set `tokenUsage.projec
 - Review **Today**, **Last 7 Days**, and **All Time** token summaries.
 - Switch one Usage Over Time chart between **Daily**, **Weekly**, and **Monthly** calendar periods.
 - Select a source in the chart legend to view it on its own linear scale when larger sources hide its bars; select **All** to restore the combined chart.
+- Switch the same chart between **Total** and **Without cache** (request input minus cached input plus output) to compare the tokens each tool actually processed. The choice is remembered. All other panels use totals.
 - Daily, Weekly, and Monthly calendar periods use your local time.
 - Include the current calendar period, visually marked **In progress**.
 - Set optional Daily, Monday-Sunday Weekly, and calendar-month token budgets.
@@ -102,11 +103,15 @@ Version 0.8.2 does not add cost tracking, notifications, arbitrary date ranges, 
 | Codex | Exact when reported in session JSONL | Offline estimate |
 | Claude Code | Exact from assistant usage when input, cache creation, cache read, and output components are all reported; otherwise a partial lower bound | Offline estimate |
 | OpenCode | Exact from exported message usage | Offline estimate |
-| Ollama | Exact when the proxied final response reports input and output counts; missing counts remain unavailable | Unavailable (proxy does not retain prompts) |
+| Local LLM (usage proxy) | Exact when the proxied final response reports input and output counts; missing counts remain unavailable | Unavailable (proxy does not retain prompts) |
 | Antigravity CLI | Exact for recorded request input, output, cache, and reasoning data when present; older sessions with missing metadata use labeled visible-content estimates, partial lower bounds, or unavailable values | Offline estimate from visible user text |
 | Antigravity IDE | Exact when SQLite conversation databases record usage; for transcript-only or legacy sessions, cumulative visible request context is a `≥` lower bound, visible output and exposed thinking are estimated, and cache remains unavailable | Offline estimate from visible user text |
 
 Cached-input and reasoning-output values are shown separately and are not double-counted in totals.
+
+**Without cache** never treats missing cache data as zero. If a turn's cached input is unavailable or larger than its request input, only its output is counted; if its output is missing, the turn cannot be counted. In every such case the period is striped in the chart and shown as a `≥` lower bound in the tooltip. This includes proxy records saved before 0.8.11.
+
+OpenCode reports input that already excludes cache reads and writes, unlike the other sources. Its **Total** therefore leaves out cached input, and **Without cache** does not subtract it again. OpenCode cache writes are not imported, so its **Without cache** value is always a lower bound.
 
 Claude Code reasoning output remains unavailable as a separate metric because local transcripts do not report a distinct reasoning-token value. Nested `subagents/agent-*.jsonl` histories are imported separately, but their usage remains part of the same dashboard summaries, charts, budgets, and insights. If Claude Code session persistence is disabled, or older histories have been removed by Claude Code retention settings, those sessions cannot be imported.
 

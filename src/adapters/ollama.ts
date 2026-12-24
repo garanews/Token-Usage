@@ -21,8 +21,8 @@ interface OllamaRecord {
 
 function exactCount(kind: TokenMetric["kind"], value: unknown): TokenMetric {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
-    ? { kind, value, quality: "exact", basis: "Ollama final response usage" }
-    : { kind, value: null, quality: "unavailable", basis: "Ollama usage not reported" };
+    ? { kind, value, quality: "exact", basis: "Local LLM final response usage" }
+    : { kind, value: null, quality: "unavailable", basis: "Local LLM usage not reported" };
 }
 
 function cachedInput(value: unknown): TokenMetric {

@@ -199,6 +199,17 @@ it("shows lower-bound budget usage, contributor paths, and heavy turn evidence",
   expect(screen.getByText("Same source and model")).toBeInTheDocument();
 });
 
+it("labels proxied heavy turns as Local LLM", () => {
+  renderGuardrails({
+    insights: {
+      heavyTurns: [{ ...baseInsights.heavyTurns[0], source: "ollama" }]
+    }
+  });
+
+  expect(screen.getByText(/Local LLM · /u)).toBeInTheDocument();
+  expect(screen.queryByText(/Ollama/u)).toBeNull();
+});
+
 it("shows a heavy-turn project basename while retaining its full path metadata", () => {
   const fullPath = "/Users/demo/work/token-usage";
   renderGuardrails({

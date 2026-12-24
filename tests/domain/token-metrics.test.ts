@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   calculateTotalMetric,
+  calculateUncachedUsage,
   estimateTypedInput
 } from "../../src/domain/token-metrics.js";
 import type { TokenMetric } from "../../src/domain/types.js";
@@ -78,5 +79,64 @@ describe("estimateTypedInput", () => {
     expect(result.value).toBeGreaterThan(0);
     expect(result.quality).toBe("estimated");
     expect(result.basis).toContain("offline OpenAI tokenizer");
+  });
+});
+
+describe("calculateUncachedUsage", () => {
+  const exact = (requestInput: number | null, cachedInput: number | null, output: number | null) => [
+    metric("request_input", requestInput, requestInput == null ? "unavailable" : "exact"),
+    metric("cached_input", cachedInput, cachedInput == null ? "unavailable" : "exact"),
+    metric("output", output, output == null ? "unavailable" : "exact")
+  ];
+
+  it("subtracts known cached input from the processed tokens", () => {
+    expect(calculateUncachedUsage("claude", exact(1_000, 900, 50)))
+      .toEqual({ value: 150, quality: "exact" });
+    expect(calculateUncachedUsage("codex", exact(1_000, 1_000, 50)))
+      .toEqual({ value: 50, quality: "exact" });
+  });
+
+  it("matches the total when the cache was reported as zero", () => {
+    expect(calculateUncachedUsage("ollama", exact(1_000, 0, 50)))
+      .toEqual({ value: 1_050, quality: "exact" });
+  });
+
+  it("counts only output as a lower bound when cached input is unavailable", () => {
+    expect(calculateUncachedUsage("ollama", exact(1_000, null, 50)))
+      .toEqual({ value: 50, quality: "partial" });
+    expect(calculateUncachedUsage("ollama", [
+      metric("request_input", 1_000, "exact"),
+      metric("output", 50, "exact")
+    ])).toEqual({ value: 50, quality: "partial" });
+  });
+
+  it("counts only output as a lower bound when cached input exceeds request input", () => {
+    expect(calculateUncachedUsage("ollama", exact(100, 101, 50)))
+      .toEqual({ value: 50, quality: "partial" });
+  });
+
+  it("cannot calculate a turn without output but still reports it as partial", () => {
+    expect(calculateUncachedUsage("codex", exact(1_000, 900, null)))
+      .toEqual({ value: null, quality: "partial" });
+  });
+
+  it("does not subtract cache from OpenCode input, which already excludes it", () => {
+    expect(calculateUncachedUsage("opencode", exact(2_941, 8_732, 1_102)))
+      .toEqual({ value: 4_043, quality: "partial" });
+    expect(calculateUncachedUsage("opencode", exact(2_941, 100, 1_102)))
+      .toEqual({ value: 4_043, quality: "partial" });
+  });
+
+  it("keeps partial and estimated measurements distinct from exact ones", () => {
+    expect(calculateUncachedUsage("claude", [
+      metric("request_input", 100, "partial"),
+      metric("cached_input", 40, "exact"),
+      metric("output", 10, "exact")
+    ])).toEqual({ value: 70, quality: "partial" });
+    expect(calculateUncachedUsage("antigravity", [
+      metric("request_input", 100, "exact"),
+      metric("cached_input", 40, "exact"),
+      metric("output", 10, "estimated")
+    ])).toEqual({ value: 70, quality: "estimated" });
   });
 });

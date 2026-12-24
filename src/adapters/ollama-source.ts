@@ -36,7 +36,7 @@ export class OllamaAdapter implements SourceAdapter {
           if (!line.trim()) continue;
           try {
             const parsed = parseOllamaRecord(JSON.parse(line), path);
-            if (!parsed) throw new Error("invalid Ollama usage record");
+            if (!parsed) throw new Error("invalid Local LLM usage record");
             if (seen.has(parsed.session.sourceSessionId)) continue;
             seen.add(parsed.session.sourceSessionId);
             sessions.push(parsed.session);
