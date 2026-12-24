@@ -19,6 +19,7 @@ SPEC.loader.exec_module(proxy)
 
 class Upstream(BaseHTTPRequestHandler):
     received = []
+    openai_usage = {"prompt_tokens": 8, "completion_tokens": 3}
 
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -28,7 +29,9 @@ class Upstream(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "text/event-stream")
             payload = (
                 b'data: {"model":"gemma:3b","choices":[{"delta":{"content":"hi"}}]}\n\n'
-                b'data: {"model":"gemma:3b","choices":[],"usage":{"prompt_tokens":8,"completion_tokens":3}}\n\n'
+                b'data: ' + json.dumps({
+                    "model": "gemma:3b", "choices": [], "usage": self.openai_usage,
+                }).encode() + b'\n\n'
                 b'data: [DONE]\n\n'
             )
         elif request.get("stream") is False:
@@ -118,6 +121,24 @@ class ProxyIntegrationTest(unittest.TestCase):
         self.assertEqual(record["prompt"], "latest prompt")
         self.assertNotIn("private instructions", json.dumps(record))
         self.assertNotIn("private image", json.dumps(record))
+
+    def test_openai_cached_tokens_are_logged_when_reported(self):
+        base = {"prompt_tokens": 100, "completion_tokens": 3}
+        cases = [
+            ({**base, "prompt_tokens_details": {"cached_tokens": 90}}, 90),
+            ({**base, "prompt_tokens_details": {"cached_tokens": 0}}, 0),
+            ({**base, "prompt_tokens_details": {"cached_tokens": -1}}, None),
+            ({**base, "prompt_tokens_details": None}, None),
+            (base, None),
+        ]
+        for usage, _expected in cases:
+            with patch.object(Upstream, "openai_usage", usage):
+                self.request("/v1/chat/completions", {"model": "mistral-5-nano", "stream": True, "messages": []})
+        records = self.records()
+        self.assertEqual([row.get("cached_input_count") for row in records],
+                         [expected for _usage, expected in cases])
+        self.assertNotIn("cached_input_count", records[-1])
+        self.assertEqual({row["prompt_eval_count"] for row in records}, {100})
 
     def test_native_nonstream_response_is_logged(self):
         data = self.request("/api/generate", {"model": "qwen:7b", "prompt": "secret", "stream": False})

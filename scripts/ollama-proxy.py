@@ -36,13 +36,16 @@ def usage_from_event(event):
         return None
     usage = event.get("usage")
     if isinstance(usage, dict):
+        details = usage.get("prompt_tokens_details")
+        cached = details.get("cached_tokens") if isinstance(details, dict) else None
         return (nonnegative_int(usage.get("prompt_tokens")),
-                nonnegative_int(usage.get("completion_tokens")), None, None)
+                nonnegative_int(usage.get("completion_tokens")), None, None,
+                nonnegative_int(cached))
     if event.get("done") is True:
         return (nonnegative_int(event.get("prompt_eval_count")),
                 nonnegative_int(event.get("eval_count")),
                 nonnegative_int(event.get("prompt_eval_duration")),
-                nonnegative_int(event.get("eval_duration")))
+                nonnegative_int(event.get("eval_duration")), None)
     return None
 
 
@@ -202,7 +205,7 @@ def make_handler(upstreams, default, log_root, log_prompts=False):
                         reader.feed(chunk)
                 reader.finish()
                 if completed and response.status < 400 and request_data is not None and reader.usage:
-                    prompt, output, prompt_duration, eval_duration = reader.usage
+                    prompt, output, prompt_duration, eval_duration, cached = reader.usage
                     if prompt is not None or output is not None:
                         record = {
                             "schema": 1,
@@ -218,6 +221,8 @@ def make_handler(upstreams, default, log_root, log_prompts=False):
                             "prompt_eval_duration": prompt_duration,
                             "eval_duration": eval_duration,
                         }
+                        if cached is not None:
+                            record["cached_input_count"] = cached
                         if log_prompts:
                             captured = prompt_text(endpoint, request_data)
                             if captured:

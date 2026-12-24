@@ -72,4 +72,27 @@ describe("OllamaAdapter", () => {
     expect(result.turns.map((turn) => turn.prompt)).toEqual(["Ciao Ollama", ""]);
     expect(result.turns.map((turn) => turn.metrics.find((metric) => metric.kind === "total")?.value)).toEqual([16, 16]);
   });
+
+  it("shows cached input separately without changing the total", async () => {
+    const root = await mkdtemp(join(tmpdir(), "ollama-adapter-test-"));
+    const sessions = join(root, "sessions");
+    await mkdir(sessions);
+    const base = {
+      schema: 1, timestamp: "2026-12-03T11:00:00Z", model: "mistral-5-nano",
+      prompt_eval_count: 100, eval_count: 4
+    };
+    await writeFile(join(sessions, "day.jsonl"), [
+      { ...base, id: "cached", cached_input_count: 90 },
+      { ...base, id: "cold", cached_input_count: 0 },
+      { ...base, id: "not-logged" },
+      { ...base, id: "invalid", cached_input_count: -1 }
+    ].map((row) => JSON.stringify(row)).join("\n"));
+    const result = await new OllamaAdapter(root).scan();
+    const metrics = (kind: string) =>
+      result.turns.map((turn) => turn.metrics.find((metric) => metric.kind === kind));
+    expect(metrics("cached_input").map((metric) => [metric?.value, metric?.quality])).toEqual([
+      [90, "exact"], [0, "exact"], [null, "unavailable"], [null, "unavailable"]
+    ]);
+    expect(metrics("total").map((metric) => metric?.value)).toEqual([104, 104, 104, 104]);
+  });
 });

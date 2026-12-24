@@ -1,5 +1,9 @@
 # Change Log
 
+## 0.8.11
+
+- Record cached input tokens in the local Ollama proxy when an OpenAI-compatible upstream reports them, and show them under Cached input. Totals are unchanged, and existing records remain supported with cached input unavailable.
+
 ## 0.8.10
 
 - Add opt-in Ollama prompt capture to the local proxy and display newly captured prompts in the turn list. Existing count-only logs remain supported.

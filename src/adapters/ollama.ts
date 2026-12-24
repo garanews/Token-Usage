@@ -14,6 +14,7 @@ interface OllamaRecord {
   prompt?: unknown;
   prompt_eval_count?: unknown;
   eval_count?: unknown;
+  cached_input_count?: unknown;
   prompt_eval_duration?: unknown;
   eval_duration?: unknown;
 }
@@ -22,6 +23,11 @@ function exactCount(kind: TokenMetric["kind"], value: unknown): TokenMetric {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
     ? { kind, value, quality: "exact", basis: "Ollama final response usage" }
     : { kind, value: null, quality: "unavailable", basis: "Ollama usage not reported" };
+}
+
+function cachedInput(value: unknown): TokenMetric {
+  const metric = exactCount("cached_input", value);
+  return metric.value === null ? { ...metric, basis: "Not logged by proxy" } : metric;
 }
 
 export function parseOllamaRecord(value: unknown, sourcePath: string): ParsedSession | null {
@@ -38,7 +44,7 @@ export function parseOllamaRecord(value: unknown, sourcePath: string): ParsedSes
   const metrics: TokenMetric[] = [
     { kind: "typed_input", value: null, quality: "unavailable", basis: "Not reported by proxy" },
     exactCount("request_input", row.prompt_eval_count),
-    { kind: "cached_input", value: null, quality: "unavailable", basis: "Not logged by proxy" },
+    cachedInput(row.cached_input_count),
     exactCount("output", row.eval_count),
     { kind: "reasoning_output", value: null, quality: "unavailable", basis: "Not separately reported" }
   ];
